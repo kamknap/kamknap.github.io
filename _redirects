@@ -1,0 +1,5 @@
+# Redirects for removed blog pages - 301 permanent redirects
+/blog.html              /index.html     301
+/article.html           /index.html     301
+/articlePhp.html        /index.html     301
+/articlePython.html     /index.html     301

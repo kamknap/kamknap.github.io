@@ -1,5 +1,9 @@
 User-agent: *
 Disallow: /private/
 Disallow: /temp/
+Disallow: /blog.html
+Disallow: /article.html
+Disallow: /articlePhp.html
+Disallow: /articlePython.html
 
 Sitemap: https://kamknap.github.io/sitemap.xml
