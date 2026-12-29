@@ -52,8 +52,9 @@ export class Host {
     if (!r?.ok) { if (a.table && !a.late) return r; r = E.draw(g, seat, a.late ? g.cfg.penalty : 1); g.last.late = !!a.late; }
     this.clock(); this.changed(); return r;
   }
-  emote(k, seat = this.view().seat) {                     // reakcje: 0-5 miny, od 10 teksty
-    const now = Date.now(); this.emAt ??= {}; if (!Number.isInteger(k) || k < 0 || k > 60 || now - (this.emAt[seat] || 0) < 900) return;
+  emote(k, seat = this.view().seat) {                     // reakcje: do 9+ miny, od 10 teksty, od 200 rzut szczurem w gracza k - 200
+    const now = Date.now(); this.emAt ??= {}; const rat = k >= 200;
+    if (!Number.isInteger(k) || k < 0 || (rat ? k - 200 === seat || !this.g.players[k - 200] : k > 60) || now - (this.emAt[seat] || 0) < 900) return;
     this.emAt[seat] = now; this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'em', seat, k }); });
     this.onemote?.(seat, k);
   }

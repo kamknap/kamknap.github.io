@@ -1,4 +1,4 @@
-import * as E from './engine.js'; import { face, MOODS, lines, moodSound, AV, AVN, SIGN, SIGNN, husky, cat } from './art.js'; import * as sfx from './sfx.js';
+import * as E from './engine.js'; import { face, flyingRat, MOODS, lines, moodSound, AV, AVN, SIGN, SIGNN, husky, cat } from './art.js'; import * as sfx from './sfx.js';
 import { Host, Guest } from './game.js'; import { rid, Direct } from './net.js'; import { LEVELS, carry, clean, join as onGrid } from './board.js';
 
 const $ = (q, r = document) => r.querySelector(q), app = $('#app'), stage = $('#stage'), modal = $('#modal');
@@ -89,7 +89,7 @@ function lobby() {
 }
 
 // --- sesje ---
-function leaveQuiet() { stopCam(); if (ses) { ses.close(); ses = null; } V = null; hide(); awake(false); lockLand(false); app.style.filter = ''; document.querySelectorAll('.bubble').forEach(b => b.remove()); delete modal.dataset.k; }
+function leaveQuiet() { stopCam(); if (ses) { ses.close(); ses = null; } V = null; hide(); awake(false); lockLand(false); app.style.filter = ''; document.querySelectorAll('.bubble,.rat').forEach(b => b.remove()); delete modal.dataset.k; }
 function host(o) {
   leaveQuiet(); ses = new Host(o, update); ses.onemote = bubble; awake(true); update();
 }
@@ -184,7 +184,7 @@ function status(st, hand) {
   if (st.err === 'bad') return v.players[v.seat].melded ? 'Popraw układy w czerwonej ramce.' : `Wyłożone ${st.sum} z ${v.cfg.meld} punktów. Popraw czerwone układy.`;
   if (st.err === 'meld') return `Wyłożone ${st.sum} z ${v.cfg.meld} punktów.`;
   if (st.err === 'none' && U.hist.length) return 'Dołóż płytkę z ręki albo dobierz z puli.';
-  if (st.ok) return hand ? 'Układ jest poprawny.' : 'Ostatnia płytka na stole. Zatwierdź i wygrywasz!';
+  if (st.ok) return hand ? 'Układ jest poprawny.' : 'Ostatnia płytka na stole. Wygrywasz!';
   const o = L && v.players[L.seat];
   const what = L && L.seat !== v.seat ? (L.type === 'play' ? `${esc(o.name)} wykłada ${tiles(L.ids.length).replace('płytka', 'płytkę')}. ` : L.type === 'draw' ? `${esc(o.name)} dobiera. ` : `${esc(o.name)} pasuje. `) : '';
   return what + (v.players[v.seat].melded ? 'Twój ruch.' : `Twój ruch. Na start potrzebujesz ${v.cfg.meld} punktów.`);
@@ -214,9 +214,31 @@ function results() {
 // --- reakcje ---
 function emotes() {
   const av = V.players[V.seat].av;
-  show(`<div class="faces">${MOODS.map(([m, l], i) => `<button data-a="emote" data-k="${i}" aria-label="${l}">${face(av, m)}</button>`).join('')}</div><div class="says">${lines(av).map((l, i) => [l, i]).sort((x, y) => (y[1] >= 14) - (x[1] >= 14)).map(([[l, z], i]) => `<button class="btn" data-a="emote" data-k="${i + 10}">${l}${z ? '<i aria-label="z dźwiękiem">♪</i>' : ''}</button>`).join('')}</div><button class="btn link" data-a="emoteoff">Zamknij</button>`, 'emotes'); modal.dataset.k = 'emo';
+  const foes = V.players.map((p, i) => [p, i]).filter(([, i]) => i !== V.seat);
+  show(`<div class="throws">${foes.map(([p, i]) => `<button class="btn main" data-a="emote" data-k="${200 + i}">${flyingRat()}<span>${foes.length > 1 ? 'Szczurem w: ' + esc(p.name) : 'Rzuć szczurem'}</span></button>`).join('')}</div><div class="faces">${MOODS.map(([m, l], i) => `<button data-a="emote" data-k="${i}" aria-label="${l}">${face(av, m)}</button>`).join('')}</div><div class="says">${lines(av).map((l, i) => [l, i]).sort((x, y) => (y[1] >= 14) - (x[1] >= 14)).map(([[l, z], i]) => `<button class="btn" data-a="emote" data-k="${i + 10}">${l}${z ? '<i aria-label="z dźwiękiem">♪</i>' : ''}</button>`).join('')}</div><button class="btn link" data-a="emoteoff">Zamknij</button>`, 'emotes'); modal.dataset.k = 'emo';
+}
+// Rzut szczurem. Trafiony widzi go na swoim ekranie, reszta widzi, jak obrywa jego postać.
+function throwRat(seat, to) {
+  const p = V?.players[to], c = document.querySelectorAll('.pl')[seat], t = $('.table'); if (!p || !c || !t || seat === to) return;
+  document.querySelectorAll('.rat').forEach(e => e.remove());
+  const me = to === V.seat && !V.pass, a = srect(c), q = srect(t), W = stage.clientWidth, H = stage.clientHeight, x = me ? W / 2 : q.x + q.w * .66, y = me ? H * .46 : q.y + q.h * .52, size = me ? H * .8 : Math.min(q.h * .5, 130);
+  const box = document.createElement('div'); box.className = 'rat'; const F = Math.min(q.h * .72, 190);
+  box.innerHTML = `${me ? '' : `<div class="hit" style="width:${F}px;left:${x - F / 2}px;top:${y - F / 2}px">${face(p.av, 'szok')}</div>`}<div class="fly" style="width:${size}px;left:${x - size / 2}px;top:${y - size / 2}px">${flyingRat()}</div>`; stage.append(box);
+  const fly = $('.fly', box), hit = $('.hit', box), dx = a.x + a.w / 2 - x, dy = a.y + a.h / 2 - y, T = 750, end = () => box.remove(); snd('rzut');
+  if (calm.matches) { setTimeout(end, 1500); return; }
+  fly.animate([{ translate: `${dx}px ${dy}px`, scale: .15, rotate: '-540deg' }, { translate: `${dx * .4}px ${dy * .4 - q.h * .35}px`, scale: .6, rotate: '-200deg', offset: .55 }, { translate: '0 0', scale: 1, rotate: '0deg' }], { duration: T, easing: 'ease-in', fill: 'both' });
+  hit?.animate([{ opacity: 0, scale: .5 }, { opacity: 1, scale: 1 }], { duration: 220 });
+  setTimeout(() => {
+    if (!box.isConnected) return; snd('plask'); if (me) buzz([140, 40, 60]);
+    const w = document.createElement('b'); w.className = 'splat'; w.textContent = 'PLASK!'; w.style.cssText = `left:${x - (me ? size * .62 : F * .85)}px;top:${y - (me ? size * .12 : F * .1)}px`; box.append(w);
+    app.animate([[0, 0], [-9, 5], [8, -5], [-5, 3], [3, -2], [0, 0]].map(([i, j]) => ({ translate: `${i * (me ? 1.4 : .5)}px ${j * (me ? 1.4 : .5)}px` })), { duration: 340 });
+    if (hit) { hit.innerHTML = face(p.av, 'furia'); hit.animate([{ rotate: '0deg', translate: '0 0' }, { rotate: '16deg', translate: '16px 4px' }, { rotate: '-7deg', translate: '-4px 0' }, { rotate: '0deg', translate: '0 0' }], { duration: 480 }); }
+    fly.animate([{ scale: '1.25 .75' }, { scale: '.94 1.08' }, { scale: '1 1' }], { duration: 320 });
+    fly.animate([{ translate: '0 0', opacity: 1 }, { translate: `0 ${H * .12}px`, opacity: 1, offset: .45 }, { translate: `0 ${H * .8}px`, opacity: .9 }], { duration: 1000, delay: 750, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
+  }, T);
 }
 function bubble(seat, k) {
+  if (k >= 200) return throwRat(seat, k - 200);
   const p = V?.players[seat], t = $('.table'); if (!p || !t) return; const line = k >= 10 ? lines(p.av)[k - 10] : null, mood = MOODS[k]?.[0]; if (!line && !mood) return;
   $(`.bubble[data-seat="${seat}"]`)?.remove(); const e = document.createElement('div'), q = srect(t); e.className = 'bubble' + (line ? '' : ' face m-' + mood); e.dataset.seat = seat; e.setAttribute('role', 'status');
   e.innerHTML = line ? `${face(p.av, '')}<span>${line[0]}</span>` : `${face(p.av, mood)}<span>${esc(p.name)}</span>`;
@@ -278,7 +300,10 @@ const copy = D => D.map(s => ({ ...s, t: s.t.slice() }));
 function commit(b) {
   if (!mine() || U.sent) return; U.hist.push({ D: copy(U.D), lv: U.lv }); U.D = b.sets; U.lv = b.lv; U.sel.clear(); after();
 }
-function after() { if (state().ok) U.snap = { D: copy(U.D), lv: U.lv }; snd('stuk'); ses.draft(V.tn, tbl(U.D), V.seat, psn(U.D), U.lv); render(); }
+function after() { if (state().ok) U.snap = { D: copy(U.D), lv: U.lv }; snd('stuk'); ses.draft(V.tn, tbl(U.D), V.seat, psn(U.D), U.lv); render();
+  const won = u => mine() && !u.sent && state().ok && V.hand.every(x => u.D.some(s => s.t.includes(x))), u = U;
+  if (won(u)) setTimeout(() => { if (U === u && won(u)) endTurn(); }, 450);          // ostatnia płytka na stole: wygrana bez zatwierdzania
+}
 // Gdzie trafią płytki: dołączą do pasującego układu albo staną w tym polu, a to, co tam leżało, się odsunie.
 function target(ids, r, c, over) {
   const rest = U.D.map(s => s.t.filter(x => !ids.includes(x)));

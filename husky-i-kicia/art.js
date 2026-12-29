@@ -94,6 +94,12 @@ ${puff([[14, 47, 11], [12, 61, 12], [18, 74, 11], [25, 60, 11], [86, 47, 11], [8
 ${puff([[34, 26, 12], [50, 20, 15], [66, 26, 12], [42, 13, 11], [58, 13, 11], [50, 32, 9]], f)}${[[30, 25], [46, 14], [62, 25], [54, 28], [8, 58], [16, 72], [82, 58], [78, 72]].map(p => curl(...p)).join('')}
 ${eyes(m, k)}${mouth(m, k)}<path d="M43 62Q50 58 57 62Q56 69 50 70Q44 69 43 62Z" fill="${INK}"/>${extra(m)}`);
 }
+// Szczur w locie: łapy na boki, przerażona mina, długi ogon.
+export const flyingRat = () => `<svg viewBox="0 0 120 120" aria-hidden="true">${line('M60 92C58 112 84 100 82 114C80 122 100 120 106 108', '#f08fa0', 5)}
+${line('M42 58L16 42M78 58L104 42M46 84L22 100M74 84L98 100', '#8b7d8b', 10)}${[[14, 40], [106, 40], [20, 102], [100, 102]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7.500" fill="#f3b4bd"/>`).join('')}
+<ellipse cx="60" cy="70" rx="24" ry="28" fill="#a79aa6"/><ellipse cx="60" cy="74" rx="15" ry="19" fill="#d6ccd3"/><circle cx="38" cy="20" r="13" fill="#8b7d8b"/><circle cx="82" cy="20" r="13" fill="#8b7d8b"/><circle cx="38" cy="21" r="8" fill="#f3b4bd"/><circle cx="82" cy="21" r="8" fill="#f3b4bd"/>
+<path d="M60 14C42 14 36 28 39 40C42 50 52 56 60 56C68 56 78 50 81 40C84 28 78 14 60 14Z" fill="#a79aa6"/><circle cx="51" cy="29" r="7" fill="#fff" stroke="${INK}" stroke-width="1.500"/><circle cx="69" cy="29" r="7" fill="#fff" stroke="${INK}" stroke-width="1.500"/><circle cx="51" cy="29" r="2.300" fill="${INK}"/><circle cx="69" cy="29" r="2.300" fill="${INK}"/>
+<ellipse cx="60" cy="38" rx="4.500" ry="3.400" fill="#f07f93"/><ellipse cx="60" cy="47" rx="6" ry="5.500" fill="#8d2436"/><path d="M57 42h6v5h-6z" fill="#fffdf6"/>${line('M46 40L30 38M46 43L31 47M74 40L90 38M74 43L89 47', '#8b7d8b', 1.6)}</svg>`;
 const WHO = [husky, cat, rat, poodle];
 export const face = (av, mood) => (WHO[av] || husky)(mood);
 export const AV = WHO.map(f => f());
