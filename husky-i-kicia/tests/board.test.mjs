@@ -18,3 +18,10 @@ test('zabranie płytki ze środka: obie części zostają na swoich polach', () 
 test('dołożenie skradzionej płytki do pojedynczej: cel zostaje w miejscu', () => { const o = [{ t: run(0, 4, 7), r: 0, c: 0 }, { t: [T(1, 7)], r: 2, c: 9 }], b = carry(o, [run(0, 4, 6), [T(1, 7), T(0, 7)]], 0, -1, null, [0, 1]); assert.equal(b.sets[0].c, 0); assert.equal(b.sets[1].r, 2); assert(Math.abs(b.sets[1].c - 9) <= 1); });
 test('samo przekładanie nie powiększa stołu', () => { const S = [run(0, 1, 5), run(1, 1, 5), run(2, 1, 5), run(3, 1, 3)], b = carry(S.map((t, i) => ({ t, r: i % 3, c: i > 2 ? 7 : 0 })), [run(0, 1, 4), ...S.slice(1), [T(0, 5)]], 0, 4, [2, 11], [0, 1, 2, 3]); assert.equal(b.lv, 0); });
 test('joker nie przeskakuje po zabraniu sąsiada', () => { assert.deepEqual(E.arrange([E.CAT, T(0, 5), T(0, 6)]).order, [E.CAT, T(0, 5), T(0, 6)]); assert.deepEqual(E.arrange([E.CAT, T(0, 5), T(0, 6)]).vals, [4, 5, 6]); assert.deepEqual(E.arrange([E.CAT, T(0, 1), T(0, 2)]).vals, [1, 2, 3]); });
+test('druga taka sama liczba dzieli ciąg, także z jokerem, a części stoją obok siebie', () => {
+  const X = T(2, 11, 1), s = run(2, 6, 13), j = s.map(x => x === T(2, 8) ? E.CAT : x);
+  for (const r of [s, j]) { const p = E.tidy([...r, X]); assert.deepEqual(p.map(q => q.length), [6, 3]); assert(p.every(q => E.arrange(q).ok));
+    for (const c of [0, 2, 5]) { const b = carry([{ t: r, r: 1, c }], p, 0, -1, null, [0, 0]); assert.deepEqual(b.sets.map(q => [q.r, q.c]), [[1, Math.min(c, 3)], [1, Math.min(c, 3) + 7]]); clean(b); } }
+  assert.equal(E.matches([...j, T(1, 11)]), false); assert.equal(E.matches([...j, T(2, 6, 1)]), false);
+  assert.deepEqual(E.tidy([...j, T(2, 10, 1), X]).map(q => q.length).reduce((a, b) => a + b), 10);
+});

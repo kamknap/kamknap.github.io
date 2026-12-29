@@ -27,13 +27,22 @@ export function carry(old, next, lv, fresh = -1, want = null, home = []) {
     }
     return { i, t, at, rank: i === fresh ? 0 : same ? 2 : at ? 1 : 3 };
   }).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const apart = () => {                                    // części rozdzielonego ciągu stają obok siebie w tym samym rzędzie
+    for (const h of new Set(home)) {
+      const g = jobs.filter(j => j.i !== fresh && home[j.i] === h && j.at).sort((a, b) => a.at[1] - b.at[1] || a.i - b.i), C = LEVELS[lv][0]; if (g.length < 2) continue;
+      const c = g.map(j => j.at[1]); let moved = false; for (let k = 1; k < g.length; k++) { const m = c[k - 1] + g[k - 1].t.length + 1; if (c[k] < m) { c[k] = m; moved = true; } }
+      if (!moved) continue; const over = Math.max(0, c[c.length - 1] + g[g.length - 1].t.length - C); if (over > c[0]) continue;
+      g.forEach((j, k) => { j.at = [j.at[0], c[k] - over]; });
+    }
+  };
+  apart();
   const need = next.reduce((a, s) => a + s.length + 1, 0), size = a => a.reduce((n, s) => n + s.length, 0), same = size(next) <= size(old.map(s => s.t));   // samo przekładanie nie zmienia wielkości stołu, póki się mieści
   for (;;) {
     const [C, R] = LEVELS[lv], done = [];
     if (same || need <= C * R * FULL || lv === TOP) for (const j of jobs) { const p = spot(done, j.at, j.t.length, lv); if (!p) break; done.push({ i: j.i, t: j.t, r: p[0], c: p[1] }); }
     if (done.length === jobs.length) return { sets: done.sort((a, b) => a.i - b.i).map(({ t, r, c }) => ({ t, r, c })), lv };
     if (lv === TOP) return pack(next);
-    lv++; jobs = jobs.map(j => ({ ...j, at: shift(j.at, lv) }));
+    lv++; jobs = jobs.map(j => ({ ...j, at: shift(j.at, lv) })); apart();
   }
 }
 function pack(next) {                                      // awaryjnie: ciasno, od lewego górnego rogu

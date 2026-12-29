@@ -396,7 +396,7 @@ app.addEventListener('pointerdown', e => {
   const hold = can ? setTimeout(() => { long = true; U.sel = new Set(onTable ? U.D.find(s => s.t.includes(id))?.t : chunk(id)); document.querySelectorAll('.game .tile').forEach(t => t.classList.toggle('sel', U.sel.has(+t.dataset.id))); buzz(25); }, 340) : 0;
   let seen = '', wait = 0;
   const place = sets => document.querySelectorAll('.set').forEach(e => { const k = [...e.children].findIndex(t => !ids?.includes(+t.dataset.id)), f = +e.children[k]?.dataset.id, s = sets.find(s => s.t.includes(f)); if (s) { e.style.setProperty('--x', s.c + s.t.indexOf(f) - k); e.style.setProperty('--y', s.r); } });
-  const mark = (key, q) => { if (key === seen) return; seen = key; clearTimeout(wait); document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; if (U && $('.board') && mine()) place(U.D); q?.(); };
+  const mark = (key, q) => { if (key === seen) return; seen = key; clearTimeout(wait); document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; document.querySelectorAll('.set .tile').forEach(t => { t.style.translate = ''; }); if (U && $('.board') && mine()) place(U.D); q?.(); };
   const aim = (x, y) => {                                 // co jest pod środkiem trzymanej płytki
     const wrap = srect($('.rackwrap')), tb = srect($('.table'));
     if (y >= wrap.y && x >= wrap.x - 10 && x <= wrap.x + wrap.w + 10) {
@@ -405,7 +405,13 @@ app.addEventListener('pointerdown', e => {
     }
     if (mine() && x >= tb.x && x <= tb.x + tb.w && y >= tb.y && y <= tb.y + tb.h) {
       const q = cellAt(x, y), c = Math.max(0, Math.min(q.C - ids.length, q.c - grab)); tgt = target(ids, q.r, c, q.c);
-      if (tgt.set !== undefined) return mark('s' + tgt.set, () => $(`[data-set="${tgt.set}"]`)?.classList.add('over'));
+      if (tgt.set !== undefined) return mark('s' + tgt.set, () => {
+        const e = $(`[data-set="${tgt.set}"]`), parts = E.tidy([...U.D[tgt.set].t.filter(z => !ids.includes(z)), ...ids]); e?.classList.add('over');
+        if (e && parts.length > 1) wait = setTimeout(() => {          // ciąg się rozsuwa i robi miejsce na płytkę
+          const b = layout(ids, tgt); if (b.lv !== U.lv) return; place(b.sets); const at = new Map(b.sets.flatMap(s => s.t.map((z, k) => [z, [s.r, s.c + k]]))), kids = [...e.children], k0 = kids.findIndex(t => !ids.includes(+t.dataset.id)), [r0, c0] = at.get(+kids[k0].dataset.id);
+          kids.forEach((t, k) => { const p = at.get(+t.dataset.id); if (p && p[0] === r0 && !ids.includes(+t.dataset.id)) t.style.translate = `calc(var(--tt) * ${p[1] - c0 - (k - k0)}) 0`; });
+        }, 120);
+      });
       return mark('t' + tgt.at, () => { const s = $('.spot'), ok = E.matches(ids); s.hidden = false; s.className = 'spot' + (ok ? '' : ' no'); s.style.cssText = `--x:${c};--y:${q.r};--n:${ids.length}`; if (ok) { const b = layout(ids, tgt); if (b.lv === U.lv) wait = setTimeout(() => place(b.sets), 160); } });
     }
     tgt = null; mark('');

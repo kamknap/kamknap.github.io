@@ -62,7 +62,22 @@ export function tidy(ids) {
       if (A.length > 1 && B.length > 1 && arrange(A).kind === 'run' && arrange(B).kind === 'run') return [A, B];
     }
   }
+  for (let k = ids.length - 1; k > 1; k--) {               // z jokerem w środku: dokładamy po jednej do gotowego ciągu
+    if (arrange(ids.slice(0, k)).kind !== 'run') continue;
+    let parts = [arrange(ids.slice(0, k)).order];
+    for (const x of ids.slice(k)) parts = parts && insert(parts, x);
+    if (parts) return parts;
+  }
   return [ids.slice()];
+}
+function insert(parts, x) {
+  if (isJ(x)) return null;
+  for (let i = 0; i < parts.length; i++) { const a = arrange([...parts[i], x]); if (a.kind) return parts.map((p, j) => j === i ? a.order : p); }
+  for (let i = 0; i < parts.length; i++) {
+    const a = arrange(parts[i]), k = a.kind === 'run' && a.cols[0] === col(x) ? a.vals.indexOf(num(x)) : -1;
+    if (k > 0 && k < a.order.length - 1) return [...parts.slice(0, i), [...a.order.slice(0, k), x], a.order.slice(k), ...parts.slice(i + 1)];
+  }
+  return null;
 }
 // Po zabraniu płytki ze środka: 1 2 . 4 5 6 rozpada się na dwa kawałki.
 export function split(ids) {
