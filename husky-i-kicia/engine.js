@@ -19,7 +19,7 @@ export function shuffle(a) {
 // Układa płytki w grupę lub ciąg. Jokery same trafiają w wolne miejsca.
 export function arrange(ids) {
   const js = ids.filter(isJ), t = ids.filter(x => !isJ(x));
-  const run = asRun(t, js), group = asGroup(t, js);
+  const run = asRun(t, js, ids), group = asGroup(t, js);
   const best = run && group ? (run.sum > group.sum ? run : group) : run || group;
   if (!best) return { ok: false, kind: null, order: ids.slice(), vals: ids.map(x => isJ(x) ? 0 : num(x)), cols: ids.map(x => isJ(x) ? -1 : col(x)), sum: 0 };
   best.ok = ids.length >= 3;
@@ -34,7 +34,7 @@ function asGroup(t, js) {
   const free = [0, 1, 2, 3].filter(c => !cs.includes(c));
   return { kind: 'group', order: [...s, ...js], vals: Array(n).fill(v), cols: [...s.map(col), ...js.map((_, i) => free[i])], sum: v * n };
 }
-function asRun(t, js) {
+function asRun(t, js, given) {
   const n = t.length + js.length;
   if (n > 13 || !t.length) return null;
   const c = col(t[0]), s = t.slice().sort((a, b) => num(a) - num(b)), vs = s.map(num);
@@ -43,6 +43,9 @@ function asRun(t, js) {
   if (spare < 0) return null;
   while (spare && hi < 13) { hi++; spare--; }
   while (spare && lo > 1) { lo--; spare--; }
+  // Jeśli płytki już leżą w dobrej kolejności, joker zostaje na swoim miejscu.
+  const all = [...t, ...js], src = given.length === all.length ? given : all, k = src.findIndex(x => !isJ(x)), b = num(src[k]) - k, sum = (lo + hi) * n / 2;
+  if (js.length && b > 0 && b + n <= 14 && src.every((x, i) => isJ(x) || num(x) === b + i)) return { kind: 'run', order: src.slice(), vals: src.map((_, i) => b + i), cols: src.map(() => c), sum };
   const order = [], vals = [], q = js.slice();
   for (let v = lo; v <= hi; v++) { const i = vs.indexOf(v); order.push(i < 0 ? q.shift() : s[i]); vals.push(v); }
   return { kind: 'run', order, vals, cols: vals.map(() => c), sum: vals.reduce((a, b) => a + b, 0) };

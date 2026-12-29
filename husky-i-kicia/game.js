@@ -1,6 +1,6 @@
 // Gospodarz trzyma prawdziwy stan gry. Goście dostają tylko swój widok: cudzych płytek nikt nie widzi.
-import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js'; import { BOTS } from './art.js'; import { carry, join, settle } from './board.js';
-export const PROTO = 3;
+import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js'; import { BOTS, MOODS, SAY, RAT } from './art.js'; import { carry, join, settle } from './board.js';
+export const PROTO = 4;
 const GONE = 9000, GRACE = 4000;
 
 export function viewOf(g, seat, extra) {
@@ -52,9 +52,9 @@ export class Host {
     if (!r?.ok) { if (a.table && !a.late) return r; r = E.draw(g, seat, a.late ? g.cfg.penalty : 1); g.last.late = !!a.late; }
     this.clock(); this.changed(); return r;
   }
-  emote(k, seat = this.view().seat) {                     // reakcje: do 9+ miny, od 10 teksty, od 200 rzut szczurem w gracza k - 200
-    const now = Date.now(); this.emAt ??= {}; const rat = k >= 200;
-    if (!Number.isInteger(k) || k < 0 || (rat ? k - 200 === seat || !this.g.players[k - 200] : k > 60) || now - (this.emAt[seat] || 0) < 900) return;
+  emote(k, seat = this.view().seat) {                     // reakcje: od 0 miny, od SAY teksty, od RAT rzut szczurem w gracza k - RAT
+    const now = Date.now(); this.emAt ??= {}; const rat = k >= RAT;
+    if (!Number.isInteger(k) || k < 0 || (rat ? k - RAT === seat || !this.g.players[k - RAT] : k >= SAY ? k > SAY + 60 : k >= MOODS.length) || now - (this.emAt[seat] || 0) < 900) return;
     this.emAt[seat] = now; this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'em', seat, k }); });
     this.onemote?.(seat, k);
   }

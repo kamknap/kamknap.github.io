@@ -104,16 +104,17 @@ const WHO = [husky, cat, rat, poodle];
 export const face = (av, mood) => (WHO[av] || husky)(mood);
 export const AV = WHO.map(f => f());
 export const AVN = ['Husky', 'Czarny kot', 'Szczur', 'Pudel'];
+export const SAY = 100, RAT = 200;                         // numery reakcji: miny od 0, teksty od SAY, rzut szczurem od RAT
 export const MOODS = [['smiech', 'Śmiech'], ['serce', 'Zakochanie'], ['diabel', 'Diabeł'], ['furia', 'Czerwona furia'], ['foch', 'Foch'], ['cool', 'Okulary'], ['krol', 'Korona'], ['glodny', 'Głód'], ['szok', 'Szok'], ['placz', 'Płacz'], ['zly', 'Złość'], ['sen', 'Nuda']];
 // [tekst, dźwięk]
 const COMMON = [['Wykonaj ruch…'], ['Pspsps'], ['Dobre zagranie!'], ['O nie!'], ['Powodzenia!'], ['Dzięki za grę!'], ['Halo, śpimy?'], ['Zdążę zaparzyć kawę'], ['Geniusz. Serio.'], ['Odważne. Głupie, ale odważne.'], ['Oddawaj jokera!'], ['Przypadek? Nie sądzę'], ['To był plan. Chyba.'], ['Nie płacz, to tylko płytki']];
 const OWN = [
-  [['Daj łapę!'], ['To moja karma!', 'warczy'], ['Auuuuu!', 'wyje'], ['Wrrrr…', 'warczy'], ['Hau!', 'szczeka'], ['Kto jest grzecznym psem? Nie Ty.'], ['Zakopię Ci te płytki w ogródku'], ['Drama? Ja? AUUU!', 'wyje'], ['Merdam z litości'], ['Zjem Ci jokera i kapcie'], ['Idę na spacer, nie czekaj']],
+  [['Daj łapę!'], ['To moja karma!', 'warczy'], ['Auuuuu!', 'wyje'], ['Wrrrr…', 'warczy'], ['Hau!', 'hau'], ['Kto jest grzecznym psem? Nie Ty.'], ['Zakopię Ci te płytki w ogródku'], ['Drama? Ja? AUUU!', 'wyje'], ['Merdam z litości'], ['Zjem Ci jokera i kapcie'], ['Idę na spacer, nie czekaj']],
   [['Miau!', 'miauczy'], ['Mrrr…', 'mruczy'], ['Kssss!', 'syczy'], ['To moja karma, sługo'], ['Zrzucę Ci te płytki ze stołu'], ['Gardzę tym ruchem'], ['Mam jeszcze osiem żyć'], ['Nakarm mnie, to pomyślę', 'miauczy'], ['Patrzę i oceniam'], ['Siedzę na Twoich punktach', 'mruczy'], ['Głaskać. Nie grać.']],
   [['Pii, pii!', 'piszczy'], ['Biorę ser i wygrywam'], ['Czuję tu zapach porażki'], ['Ten stół tonie, uciekam', 'piszczy'], ['Twoje płytki? Już moje.'], ['Zagranie prosto z kanału'], ['Kto ruszył mój ser?!', 'piszczy'], ['Nagryzę Ci jokera'], ['Szczurza precyzja'], ['Mam na Ciebie haka i ogon'], ['Kot? Jaki kot?! GDZIE?!', 'piszczy']],
-  [['Hau, ale z klasą', 'szczeka'], ['Tylko nie loki!'], ['Phi. Amatorka.'], ['Mój fryzjer gra lepiej'], ['Jestem ponad to. I ponad Tobą.'], ['Bonjour, porażko'], ['Karma? Tylko premium.'], ['Ciach, ciach, wystrzyżone!'], ['Au! Złamany pazurek!', 'skomle'], ['Płaczesz? Mam chusteczki'], ['To nie foch, to styl']]];
+  [['Hau, ale z klasą', 'pudel'], ['Tylko nie loki!'], ['Phi. Amatorka.'], ['Mój fryzjer gra lepiej'], ['Jestem ponad to. I ponad Tobą.'], ['Bonjour, porażko'], ['Karma? Tylko premium.'], ['Ciach, ciach, wystrzyżone!'], ['Au! Złamany pazurek!', 'skomle'], ['Płaczesz? Mam chusteczki'], ['To nie foch, to styl']]];
 export const lines = av => [...COMMON, ...(OWN[av] || OWN[0])];
-export const moodSound = (av, m) => ({ furia: ['warczy', 'syczy', 'piszczy', 'warczy'][av], zly: ['warczy', 'syczy', 'piszczy', 'warczy'][av], diabel: 'smiech', smiech: ['szczeka', 'miauczy', 'piszczy', 'szczeka'][av], placz: ['skomle', 'miauczy', 'piszczy', 'skomle'][av], sen: 'chrapie', krol: 'fanfara' })[m];
+export const moodSound = (av, m) => ({ furia: ['warczy', 'syczy', 'piszczy', 'warczy'][av], zly: ['warczy', 'syczy', 'piszczy', 'warczy'][av], diabel: 'diabel', smiech: ['hauhau', 'miauczy', 'piszczy', 'pudel'][av], placz: ['skomle', 'miauczy', 'piszczy', 'skomle'][av], sen: 'chrapie', krol: 'fanfara' })[m];
 export const BOTS = ['Burek', 'Mruczek', 'Zbyszek', 'Fifi'];
 // Łapa, serce, kość, ryba: kolor da się poznać także po kształcie.
 export const SIGN = [

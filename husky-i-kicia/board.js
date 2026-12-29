@@ -13,23 +13,24 @@ export function spot(done, want, n, lv) {                 // najbliższe wolne m
 }
 const shift = (p, lv) => p && [p[0] + (lv % 2 ? 0 : 1), p[1] + 2];          // większy stół dostaje brzeg z każdej strony
 // Przenosi położenia na nowy stół. Nowy układ dostaje swoje miejsce, a te, które tam leżały, odsuwają się obok.
-export function carry(old, next, lv, fresh = -1, want = null) {
+// home[i] mówi, z którego starego układu pochodzi układ i. Bez tego zgadujemy po wspólnych płytkach.
+export function carry(old, next, lv, fresh = -1, want = null, home = []) {
   let jobs = next.map((ids, i) => {
     const t = arrange(ids).order; let at = null, same = false;
     if (i === fresh) at = want;
     else {
-      let top = 0;
-      for (const o of old) {
+      let top = 0; const h = old[home[i]], from = h && t.some(x => h.t.includes(x)) ? [h] : old;
+      for (const o of from) {
         const n = t.filter(x => o.t.includes(x)).length; if (n <= top) continue; top = n;
         const k = t.findIndex(x => o.t.includes(x)); at = [o.r, o.c + o.t.indexOf(t[k]) - k]; same = n === t.length && n === o.t.length;
       }
     }
     return { i, t, at, rank: i === fresh ? 0 : same ? 2 : at ? 1 : 3 };
   }).sort((a, b) => a.rank - b.rank || a.i - b.i);
-  const need = next.reduce((a, s) => a + s.length + 1, 0);
+  const need = next.reduce((a, s) => a + s.length + 1, 0), size = a => a.reduce((n, s) => n + s.length, 0), same = size(next) <= size(old.map(s => s.t));   // samo przekładanie nie zmienia wielkości stołu, póki się mieści
   for (;;) {
     const [C, R] = LEVELS[lv], done = [];
-    if (need <= C * R * FULL || lv === TOP) for (const j of jobs) { const p = spot(done, j.at, j.t.length, lv); if (!p) break; done.push({ i: j.i, t: j.t, r: p[0], c: p[1] }); }
+    if (same || need <= C * R * FULL || lv === TOP) for (const j of jobs) { const p = spot(done, j.at, j.t.length, lv); if (!p) break; done.push({ i: j.i, t: j.t, r: p[0], c: p[1] }); }
     if (done.length === jobs.length) return { sets: done.sort((a, b) => a.i - b.i).map(({ t, r, c }) => ({ t, r, c })), lv };
     if (lv === TOP) return pack(next);
     lv++; jobs = jobs.map(j => ({ ...j, at: shift(j.at, lv) }));

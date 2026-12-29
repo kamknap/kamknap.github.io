@@ -1,6 +1,11 @@
-// Dźwięki tworzone na żywo, bez plików. Odblokowuje je pierwsze dotknięcie ekranu.
+// Dźwięki tworzone na żywo, a psy i diabeł z prawdziwych nagrań (snd/, źródła w README). Odblokowuje je pierwsze dotknięcie ekranu.
 let ac = null, noise = null;
-export function wake() { try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch {} return ac; }
+// Nagrania. Zanim się wczytają, gra ich zapasowa wersja syntetyczna.
+const FILES = ['hau', 'hauhau', 'pudel', 'wyje', 'warczy', 'skomle', 'diabel'], raw = {}, buf = {}; let asked = false;
+export async function load() { if (asked) return; asked = true; await Promise.all(FILES.map(async n => { try { const r = await fetch(`snd/${n}.mp3`); if (!r.ok) throw 0; raw[n] = await r.arrayBuffer(); } catch { asked = false; } })); }
+const decode = (c, n) => new Promise((ok, no) => { const d = raw[n].slice(0), p = c.decodeAudioData(d, ok, no); p?.then?.(ok, no); });
+async function sample(c, name) { if (!FILES.includes(name)) return null; if (!buf[name]) { if (!raw[name]) return null; buf[name] = await decode(c, name); } return buf[name]; }
+export function wake() { load(); try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch {} return ac; }
 function buzz(c) { if (noise?.sampleRate !== c.sampleRate) { noise = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = c.createBufferSource(); s.buffer = noise; s.loop = true; return s; }
 // jeden głos: przebieg wysokości f [[czas, Hz]], głośności g [[czas, 0-1]], filtr, drżenie
 export function voice(c, out, t, { type = 'sine', f, g, filter, q = 1, ff, vib, am }) {
@@ -39,6 +44,7 @@ const S = {
   pop: [[0, { type: 'sine', f: [[0, 420], [.08, 880]], g: [[.01, .25], [.1, 0]] }]]
 };
 const GAIN = { szczeka: 2.200, miauczy: 2.400, piszczy: 1.900, skomle: 2, smiech: 3, chrapie: 4.500, fanfara: 1.800, mruczy: 1.600, dobiera: 1.600 };
-export const names = Object.keys(S);
-export function render(c, name, t = 0) { const out = c.createGain(); out.gain.value = .6 * (GAIN[name] || 1); out.connect(c.destination); (S[name] || []).forEach(([at, v]) => voice(c, out, t + at, v)); }
-export function play(name) { const c = wake(); if (c && c.state === 'running') try { render(c, name, c.currentTime + .01); } catch {} }
+const SPARE = { hau: 'szczeka', hauhau: 'szczeka', pudel: 'szczeka', diabel: 'smiech' };
+export const names = [...new Set([...Object.keys(S), ...FILES])];
+export async function render(c, name, t = 0) { let b = null; try { b = await sample(c, name); } catch {} if (b) { const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; g.gain.value = .8; s.connect(g).connect(c.destination); s.start(Math.max(t, c.currentTime)); return; } const out = c.createGain(); out.gain.value = .6 * (GAIN[name] || 1); out.connect(c.destination); (S[name] || S[SPARE[name]] || []).forEach(([at, v]) => voice(c, out, t + at, v)); }
+export function play(name) { const c = wake(); if (c && c.state === 'running') render(c, name, c.currentTime + .01).catch(() => {}); }

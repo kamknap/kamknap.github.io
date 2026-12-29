@@ -9,3 +9,11 @@ Darmowa gra w płytki na zasadach klasycznego Rummikuba. Nieoficjalna, bez rekla
 - Testy zasad: `node --test tests/engine.test.mjs`
 
 Biblioteki w `lib/`: jsQR (Apache-2.0), qrcode-generator (MIT), kroje Bodoni Moda i Jost (OFL).
+
+## Nagrania w `snd/`
+Wszystkie na licencji CC0 (domena publiczna), przycięte i przerobione:
+- `hau`: „DogBARKING.wav”, ahill86, freesound.org/s/207124 (przez zbiór ESC-10)
+- `hauhau`: „A dog barking (close recording)”, felix.blume, freesound.org/s/199261 (ESC-10)
+- `pudel`: „one bark of a poodle dog”, fabiopx, freesound.org/s/170015 (ESC-10)
+- `skomle`: „MABEL 1.aif”, Bobby Beck, freesound.org/s/32318 (ESC-10)
+- `warczy`: „angerdog5”, MissLav; `wyje`: „howl” z 80 CC0 creature SFX; `diabel`: „Laugh1” z MMRetroArcadeSoundsPack. Te trzy przez zbiór lavender.pet CC0 sounds.

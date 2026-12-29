@@ -1,4 +1,4 @@
-import * as E from './engine.js'; import { face, flyingRat, MOODS, lines, moodSound, AV, AVN, SIGN, SIGNN, husky, cat } from './art.js'; import * as sfx from './sfx.js';
+import * as E from './engine.js'; import { face, flyingRat, MOODS, lines, moodSound, SAY, RAT, AV, AVN, SIGN, SIGNN, husky, cat } from './art.js'; import * as sfx from './sfx.js';
 import { Host, Guest } from './game.js'; import { rid, Direct } from './net.js'; import { LEVELS, carry, clean, join as onGrid } from './board.js';
 
 const $ = (q, r = document) => r.querySelector(q), app = $('#app'), stage = $('#stage'), modal = $('#modal');
@@ -117,7 +117,7 @@ function newTurn(was) {
   const v = V, had = U && U.seat === v.seat && U.round === v.round;
   if (drag) { drag.end(); drag = null; }
   const seen = had ? new Set(U.hand) : null, fresh = seen ? v.hand.filter(x => !seen.has(x)) : [];
-  U = { tn: v.tn, seat: v.seat, round: v.round, hand: v.hand, D: onGrid(v.table, v.pos), lv: v.lv || 0, hist: [], sel: new Set(), fresh: fresh.length ? new Set(fresh) : had && was?.turn !== v.seat ? U.fresh : new Set(), deal: !had && v.phase === 'play' && !v.table.length && v.players[v.seat].n >= 14, snap: null, sent: false, closed: false };
+  U = { tn: v.tn, seat: v.seat, round: v.round, hand: v.hand.slice(), D: onGrid(v.table, v.pos), lv: v.lv || 0, hist: [], sel: new Set(), fresh: fresh.length ? new Set(fresh) : had && was?.turn !== v.seat ? U.fresh : new Set(), deal: !had && v.phase === 'play' && !v.table.length && v.players[v.seat].n >= 14, snap: null, sent: false, closed: false };
   if (!was || was.phase !== 'play') lockLand(true);
   if (v.pass && v.phase === 'play' && (!was || was.seat !== v.seat || was.phase !== 'play')) { U.curtain = true; ses.hold = true; }
   if (mine() && !U.curtain) announce();
@@ -132,9 +132,36 @@ let racks = load('racks', {});
 const rackKey = () => `${V.id}:${V.seat}`;
 const order = mode => { const j = x => E.isJ(x) ? 1000 + x : 0; return V.hand.slice().sort((a, b) => mode === 'run' ? (j(a) || a) - (j(b) || b) : (j(a) || E.num(a) * 10 + E.col(a)) - (j(b) || E.num(b) * 10 + E.col(b))); };
 function fill(list, rows) { const cols = Math.max(rows === 2 ? 10 : 7, Math.ceil((list.length + 4) / rows)), a = Array(rows * cols).fill(null); list.forEach((x, i) => a[i] = x); return { rows, cols, a }; }
+// Po ułożeniu gotowe układy (3 i więcej) dostają kratkę przerwy z obu stron i nie łamią się między rzędami.
+function groups(mode) {
+  const list = order(mode), used = new Set(), at = new Map();
+  for (const a of list) {
+    if (used.has(a) || E.isJ(a)) continue; const m = [a];
+    for (const x of list) if (!E.isJ(x) && !used.has(x) && (mode === 'run' ? E.col(x) === E.col(a) && E.num(x) === E.num(m[m.length - 1]) + 1 : E.num(x) === E.num(a) && !m.some(y => E.col(y) === E.col(x)))) m.push(x);
+    if (m.length > 2) { m.forEach(x => used.add(x)); at.set(a, m); }
+  }
+  const out = []; let loose = null;
+  for (const x of list) { if (at.has(x)) { out.push(at.get(x)); loose = null; } else if (!used.has(x)) { if (!loose) out.push(loose = []); loose.push(x); loose.loose = true; } }
+  return out;
+}
+function sorted(mode, rows) {
+  const G = groups(mode), base = fill(order(mode), rows);
+  for (let cols = base.cols; cols <= base.cols + 4; cols++) {
+    const a = Array(rows * cols).fill(null); let i = 0, ok = true;
+    for (const g of G) {
+      if (i % cols) i++;                                  // przerwa, a na początku rzędu niepotrzebna
+      if (!g.loose && g.length <= cols && i % cols + g.length > cols) i += cols - i % cols;
+      for (const x of g) a[i++] = x;
+      if (i > a.length) { ok = false; break; }
+    }
+    if (ok && a.includes(null)) return { rows, cols, a, mode };
+  }
+  return { ...base, mode };
+}
 function rack() {
   const k = rackKey(), n = V.hand.length, rows = !land || (n > 18 && stage.classList.contains('tiny')) ? 3 : 2; let R = racks[k];
-  if (!R) R = fill(order('run'), rows);
+  if (!R) R = sorted('run', rows);
+  else if (R.mode && (R.rows !== rows || V.hand.some(x => !R.a.includes(x)))) R = sorted(R.mode, rows);   // ręka ułożona przyciskiem układa się sama po dobraniu
   else if (R.rows !== rows) R = fill([...R.a.filter(x => own(x)), ...V.hand.filter(x => !R.a.includes(x))], rows);
   R.a = R.a.map(x => x !== null && own(x) ? x : null);
   const miss = V.hand.filter(x => !R.a.includes(x));
@@ -152,7 +179,7 @@ function shelve(ids, at) {                                // kładzie płytki od
     if (a[k] !== null) { let e = a.indexOf(null, k); if (e >= 0) { for (; e > k; e--) a[e] = a[e - 1]; } else { e = a.lastIndexOf(null, k); for (; e < k; e++) a[e] = a[e + 1]; } }
     a[k] = id;
   });
-  keep({ ...R, a });
+  keep({ ...R, a, mode: null });
 }
 
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -165,7 +192,8 @@ function render() {
   const lastIds = new Set(v.last?.type === 'play' ? v.last.ids : []), old = $('.table'), sc = old && [old.scrollLeft, old.scrollTop];
   if (!$('.game')) { app.innerHTML = '<div class="game"></div>'; orient(); }
   const R = rack(), left = v.hand.filter(x => !on.has(x)).length, [C, Rw] = LEVELS[src.lv];
-  app.innerHTML = `<div class="game"><div class="players n${v.players.length}">${v.players.map((p, i) => `<div class="pl ${i === v.turn && v.phase === 'play' ? 'on' : ''} ${p.off ? 'off' : ''}" aria-label="${esc(p.name)}: ${tiles(p.n)}">${AV[p.av]}<span class="nm">${esc(p.name)}</span><b>${p.off ? '–' : i === v.seat ? left : p.n}</b></div>`).join('')}</div>
+  const count = (p, i) => i === v.seat ? left : i === v.turn && v.draft ? p.n - v.draft.table.flat().filter(x => !base.has(x)).length : p.n;   // na żywo, także przed zatwierdzeniem
+  app.innerHTML = `<div class="game"><div class="players n${v.players.length}">${v.players.map((p, i) => `<div class="pl ${i === v.turn && v.phase === 'play' ? 'on' : ''} ${p.off ? 'off' : ''}" aria-label="${esc(p.name)}: ${tiles(count(p, i))}">${AV[p.av]}<span class="nm">${esc(p.name)}</span><b>${p.off ? '–' : count(p, i)}</b></div>`).join('')}</div>
   <div class="table">${D.length ? '' : `<p class="empty">${my ? 'Przeciągnij płytki z ręki w dowolne miejsce stołu' : 'Stół jest pusty. Czekamy na pierwszy ruch.'}</p>`}<div class="board" data-c="${C}" data-r="${Rw}" style="--cc:${C};--rr:${Rw}">${D.map((s, i) => { const a = E.arrange(s.t); return `<div class="set ${a.ok ? '' : 'bad'}" data-set="${i}" style="--x:${s.c};--y:${s.r}">${a.order.map((x, k) => tile(x, { val: a.kind && s.t.length > 1 ? a.vals[k] : 0, c: a.cols[k], k: (U.sel.has(x) ? 'sel ' : '') + (!base.has(x) ? 'mine' : lastIds.has(x) && !changed ? 'new' : '') })).join('')}</div>`; }).join('')}<div class="spot" hidden></div></div></div>
   <div class="info"><div class="bar"><i id="bar"></i></div><p>${status(st, left)}</p><span class="pool">Pula ${v.pool}</span><span class="sec" id="sec"></span></div>
   <div class="rackwrap"><div class="rack" style="--cols:${R.cols};--rows:${R.rows}">${R.a.map((x, i) => `<div class="slot" data-slot="${i}">${x === null || on.has(x) ? '' : tile(x, { k: (U.sel.has(x) ? 'sel ' : '') + (U.fresh.has(x) ? 'new' : '') })}</div>`).join('')}</div></div>
@@ -179,7 +207,7 @@ function status(st, hand) {
   if (v.paused === 'net') return `${esc(v.players.find(p => p.off)?.name || 'Gracz')} nie ma połączenia. Czas stoi, gra poczeka.`;
   if (v.paused) return 'Gra wstrzymana.';
   if (U.sent) return 'Wysyłam ruch…';
-  if (!mine()) return `Ruch: ${name}. ` + (L && L.seat === v.seat ? (L.late ? `Czas minął, dobierasz ${tiles(L.n).replace('płytka', 'płytkę')}.` : L.type === 'draw' ? 'Nowa płytka ma niebieską obwódkę.' : '') : '');
+  if (!mine()) return `Ruch: ${name}. ` + (L && L.seat === v.seat ? (L.late ? `Czas minął, dobierasz ${tiles(L.n).replace('płytka', 'płytkę')}.` : L.type === 'draw' ? 'Dobrana płytka świeci na różowo.' : '') : '');
   if (st.err === 'foreign') return 'Najpierw wyłóż własne układy za 30 punktów. Cudze ruszysz w następnym ruchu.';
   if (st.err === 'bad') return v.players[v.seat].melded ? 'Popraw układy w czerwonej ramce.' : `Wyłożone ${st.sum} z ${v.cfg.meld} punktów. Popraw czerwone układy.`;
   if (st.err === 'meld') return `Wyłożone ${st.sum} z ${v.cfg.meld} punktów.`;
@@ -215,7 +243,7 @@ function results() {
 function emotes() {
   const av = V.players[V.seat].av;
   const foes = V.players.map((p, i) => [p, i]).filter(([, i]) => i !== V.seat);
-  show(`<div class="throws">${foes.map(([p, i]) => `<button class="btn main" data-a="emote" data-k="${200 + i}">${flyingRat()}<span>${foes.length > 1 ? 'Szczurem w: ' + esc(p.name) : 'Rzuć szczurem'}</span></button>`).join('')}</div><div class="faces">${MOODS.map(([m, l], i) => `<button data-a="emote" data-k="${i}" aria-label="${l}">${face(av, m)}</button>`).join('')}</div><div class="says">${lines(av).map((l, i) => [l, i]).sort((x, y) => (y[1] >= 14) - (x[1] >= 14)).map(([[l, z], i]) => `<button class="btn" data-a="emote" data-k="${i + 10}">${l}${z ? '<i aria-label="z dźwiękiem">♪</i>' : ''}</button>`).join('')}</div><button class="btn link" data-a="emoteoff">Zamknij</button>`, 'emotes'); modal.dataset.k = 'emo';
+  show(`<div class="throws">${foes.map(([p, i]) => `<button class="btn main" data-a="emote" data-k="${RAT + i}">${flyingRat()}<span>${foes.length > 1 ? 'Szczurem w: ' + esc(p.name) : 'Rzuć szczurem'}</span></button>`).join('')}</div><div class="faces">${MOODS.map(([m, l], i) => `<button data-a="emote" data-k="${i}" aria-label="${l}">${face(av, m)}</button>`).join('')}</div><div class="says">${lines(av).map((l, i) => [l, i]).sort((x, y) => (y[1] >= 14) - (x[1] >= 14)).map(([[l, z], i]) => `<button class="btn" data-a="emote" data-k="${i + SAY}">${l}${z ? '<i aria-label="z dźwiękiem">♪</i>' : ''}</button>`).join('')}</div><button class="btn link" data-a="emoteoff">Zamknij</button>`, 'emotes'); modal.dataset.k = 'emo';
 }
 // Rzut szczurem. Trafiony widzi go na swoim ekranie, reszta widzi, jak obrywa jego postać.
 function throwRat(seat, to) {
@@ -238,8 +266,8 @@ function throwRat(seat, to) {
   }, T);
 }
 function bubble(seat, k) {
-  if (k >= 200) return throwRat(seat, k - 200);
-  const p = V?.players[seat], t = $('.table'); if (!p || !t) return; const line = k >= 10 ? lines(p.av)[k - 10] : null, mood = MOODS[k]?.[0]; if (!line && !mood) return;
+  if (k >= RAT) return throwRat(seat, k - RAT);
+  const p = V?.players[seat], t = $('.table'); if (!p || !t) return; const line = k >= SAY ? lines(p.av)[k - SAY] : null, mood = MOODS[k]?.[0]; if (!line && !mood) return;
   $(`.bubble[data-seat="${seat}"]`)?.remove(); const e = document.createElement('div'), q = srect(t); e.className = 'bubble' + (line ? '' : ' face m-' + mood); e.dataset.seat = seat; e.setAttribute('role', 'status');
   e.innerHTML = line ? `${face(p.av, '')}<span>${line[0]}</span>` : `${face(p.av, mood)}<span>${esc(p.name)}</span>`;
   const w = q.w / V.players.length; e.style.left = q.x + 8 + seat * w + 'px'; e.style.top = q.y + q.h - 8 + 'px'; e.style.maxWidth = w - 12 + 'px';
@@ -312,10 +340,10 @@ function target(ids, r, c, over) {
   return i >= 0 ? { set: i } : { at: [r, c] };
 }
 function layout(ids, to) {
-  const next = []; let fresh = -1;
-  U.D.forEach((s, i) => { const t = s.t.filter(x => !ids.includes(x)); if (to?.set === i) next.push(...E.tidy([...t, ...ids])); else if (t.length) next.push(...(t.length === s.t.length ? [t] : E.split(t))); });
-  if (to?.at) fresh = next.push(ids.slice()) - 1;
-  return carry(U.D, next, U.lv, fresh, to?.at);
+  const next = [], home = []; let fresh = -1;
+  U.D.forEach((s, i) => { const t = s.t.filter(x => !ids.includes(x)); if (to?.set === i) next.push(...E.tidy([...t, ...ids])); else if (t.length) next.push(...(t.length === s.t.length ? [t] : E.split(t))); while (home.length < next.length) home.push(i); });
+  if (to?.at) fresh = next.push(U.D.some(s => ids.every(x => s.t.includes(x))) ? ids.slice() : [...ids.filter(x => !E.isJ(x)), ...ids.filter(E.isJ)]) - 1;
+  return carry(U.D, next, U.lv, fresh, to?.at, home);
 }
 function put(ids, to) {                                   // to: { set: numer } albo { at: [rząd, kolumna] }
   if (!mine() || U.sent) return;
@@ -356,9 +384,9 @@ app.addEventListener('pointerdown', e => {
   try { el.releasePointerCapture(e.pointerId); } catch {}
   const can = mine() || (V.phase === 'play' && !onTable);
   const hold = can ? setTimeout(() => { long = true; U.sel = new Set(onTable ? U.D.find(s => s.t.includes(id))?.t : chunk(id)); document.querySelectorAll('.game .tile').forEach(t => t.classList.toggle('sel', U.sel.has(+t.dataset.id))); buzz(25); }, 340) : 0;
-  let seen = '';
-  const place = sets => document.querySelectorAll('.set').forEach(e => { const f = +e.firstElementChild.dataset.id, s = sets.find(s => s.t.includes(f)); if (s) { e.style.setProperty('--x', s.c); e.style.setProperty('--y', s.r); } });
-  const mark = (key, q) => { if (key === seen) return; seen = key; document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; if (U && $('.board') && mine()) place(U.D); q?.(); };
+  let seen = '', wait = 0;
+  const place = sets => document.querySelectorAll('.set').forEach(e => { const k = [...e.children].findIndex(t => !ids?.includes(+t.dataset.id)), f = +e.children[k]?.dataset.id, s = sets.find(s => s.t.includes(f)); if (s) { e.style.setProperty('--x', s.c + s.t.indexOf(f) - k); e.style.setProperty('--y', s.r); } });
+  const mark = (key, q) => { if (key === seen) return; seen = key; clearTimeout(wait); document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; if (U && $('.board') && mine()) place(U.D); q?.(); };
   const aim = (x, y) => {                                 // co jest pod środkiem trzymanej płytki
     const wrap = srect($('.rackwrap')), tb = srect($('.table'));
     if (y >= wrap.y && x >= wrap.x - 10 && x <= wrap.x + wrap.w + 10) {
@@ -368,7 +396,7 @@ app.addEventListener('pointerdown', e => {
     if (mine() && x >= tb.x && x <= tb.x + tb.w && y >= tb.y && y <= tb.y + tb.h) {
       const q = cellAt(x, y), c = Math.max(0, Math.min(q.C - ids.length, q.c - grab)); tgt = target(ids, q.r, c, q.c);
       if (tgt.set !== undefined) return mark('s' + tgt.set, () => $(`[data-set="${tgt.set}"]`)?.classList.add('over'));
-      return mark('t' + tgt.at, () => { const s = $('.spot'), ok = E.matches(ids); s.hidden = false; s.className = 'spot' + (ok ? '' : ' no'); s.style.cssText = `--x:${c};--y:${q.r};--n:${ids.length}`; if (ok) { const b = layout(ids, tgt); if (b.lv === U.lv) place(b.sets); } });
+      return mark('t' + tgt.at, () => { const s = $('.spot'), ok = E.matches(ids); s.hidden = false; s.className = 'spot' + (ok ? '' : ' no'); s.style.cssText = `--x:${c};--y:${q.r};--n:${ids.length}`; if (ok) { const b = layout(ids, tgt); if (b.lv === U.lv) wait = setTimeout(() => place(b.sets), 160); } });
     }
     tgt = null; mark('');
   };
@@ -382,7 +410,7 @@ app.addEventListener('pointerdown', e => {
     }
     const cy = y - (touch ? cell * .95 : 0); g.style.transform = `translate(${x - (grab + .5) * (cell + 2)}px,${cy - cell * .65}px)`; aim(x, cy);
   };
-  const end = () => { clearTimeout(hold); seen = ' '; document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); g?.remove(); };
+  const end = () => { clearTimeout(hold); clearTimeout(wait); seen = ' '; document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); const s = $('.spot'); if (s) s.hidden = true; removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); g?.remove(); };
   const done = () => { end(); drag = null; if (stale) { stale = false; const tn = U.tn; update(); return tn === U.tn; } return true; };
   const cancel = ev => { if (ev.pointerId !== e.pointerId) return; done(); render(); };
   const up = ev => {
@@ -445,7 +473,7 @@ const help = () => page(`<div class="rules"><p>Wygrywa ten, kto pierwszy wyłoż
 <h2>Twój ruch</h2><p>Dołóż co najmniej jedną płytkę albo dobierz jedną z puli. Układy na stole możesz dowolnie dzielić i łączyć, byle na koniec każdy był poprawny. Płytki ze stołu nie wracają do ręki.</p>
 <h2>Jokery</h2>${ex([E.HUSKY, E.CAT])}<p>Husky i kot zastępują dowolną płytkę. Możesz zabrać jokera ze stołu, jeśli układ bez niego nadal jest poprawny, ale musisz go użyć w tym samym ruchu.</p>
 <h2>Koniec i punkty</h2><p>Przegrani tracą sumę liczb ze swoich płytek, joker na ręce to 30. Zwycięzca dostaje tę sumę. Gdy pula się skończy i wszyscy spasują, wygrywa najniższa suma na ręce.</p>
-<h2>Sterowanie</h2><p>Przeciągnij płytkę w dowolne miejsce stołu albo ręki. Możesz też stuknąć kilka płytek, a potem miejsce, gdzie mają trafić. Strzałka cofa jeden krok, a podwójna strzałka cały ruch. Przytrzymaj płytkę, żeby złapać cały układ i go przesunąć. Na ręce przytrzymanie łapie wszystkie pasujące płytki leżące obok siebie. Gdy upuścisz układ na zajęte miejsce, to, co tam leżało, odsunie się obok. Niepasujące płytki się nie skleją.</p>
+<h2>Sterowanie</h2><p>Przeciągnij płytkę w dowolne miejsce stołu albo ręki. Możesz też stuknąć kilka płytek, a potem miejsce, gdzie mają trafić. Strzałka cofa jeden krok, a podwójna strzałka cały ruch. Przytrzymaj płytkę, żeby złapać cały układ i go przesunąć. Na ręce przytrzymanie łapie wszystkie pasujące płytki leżące obok siebie. Gdy upuścisz układ na zajęte miejsce, to, co tam leżało, odsunie się obok. Niepasujące płytki się nie skleją. Przyciski 789 i 777 układają rękę w ciągi albo grupy i oddzielają kratką te gotowe do wyłożenia.</p>
 <p>Znak pod liczbą odpowiada kolorowi: łapa to czarny, serce czerwony, kość niebieski, ryba pomarańczowy.</p>
 <p>Gdy skończy się czas, zapisuje się Twój ostatni poprawny układ. Gdy ktoś straci sieć, zegar staje.</p></div>`, ['home', 'Zasady']);
 let prompt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
@@ -472,7 +500,7 @@ const A = {
   paste() { const t = $('#ptxt').value.trim(); if (!onText?.(t)) toast('To nie jest właściwy kod.'); },
   end: endTurn, undo() { if (U.hist.length) { const h = U.hist.pop(); U.D = h.D; U.lv = h.lv; U.snap = null; U.sel.clear(); after(); } },
   undoall() { if (!U.hist.length) return; U.D = onGrid(V.table, V.pos); U.lv = V.lv || 0; U.hist = []; U.snap = null; U.sel.clear(); after(); toast('Wszystko wróciło na miejsce.'); },
-  sort(e) { const R = rack(); keep(fill(order(e.dataset.m), R.rows)); U.sel.clear(); render(); },
+  sort(e) { const R = rack(); keep(sorted(e.dataset.m, R.rows)); U.sel.clear(); render(); },
   emotes, emote(e) { ses.emote(+e.dataset.k); A.emoteoff(); }, emoteoff() { hide(); delete modal.dataset.k; overlay(); },
   clean() { hide(); delete modal.dataset.k; if (mine() && U.D.length) commit(clean(tbl(U.D))); },
   view() { pref.view = pref.view === 'free' ? 'land' : 'free'; store('pref', pref); lockLand(pref.view !== 'free'); hide(); render(); },
