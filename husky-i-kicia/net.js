@@ -38,7 +38,7 @@ class Mqtt {
       do { x = b[q++]; if (x === undefined) break; n += (x & 127) * m; m *= 128; } while (x & 128);
       if (x === undefined || q + n > b.length) break;
       const type = b[p] >> 4, body = b.subarray(q, q + n); p = q + n;
-      if (type === 2) { if (body[1] === 0) this.ws.send(packet(0x82, [0, 1, ...str(this.topic), 0])); else this.kick(); }
+      if (type === 2) { if (body[1] === 0) this.ws.send(packet(0x82, [0, 1, ...str(this.topic), 0])); else return this.kick(); }
       if (type === 9) { this.wait = 1000; this.set(true); }
       if (type === 3) this.onmsg(body.slice(2 + (body[0] << 8) + body[1]));   // QoS 0: bez numeru pakietu
     }

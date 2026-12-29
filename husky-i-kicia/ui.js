@@ -97,7 +97,7 @@ function guest(o) {
   leaveQuiet(); awake(true); if (!o.direct) store('guest', { code: o.code, gid: o.gid });
   page(`<div class="grow"></div><div class="stack" style="text-align:center;justify-items:center"><div style="width:120px">${cat()}</div><h2>Szukam gry ${o.direct ? '' : esc(o.code)}</h2><p class="dim" id="wait">Gospodarz musi mieć grę otwartą na ekranie.</p></div><div class="grow"></div>`, ['leave', 'Łączenie']);
   ses = new Guest({ ...o, me: { name: me.name || 'Gość', av: me.av } }, update, why => {
-    ses.close = () => {}; clearInterval(ses.timer); ses.room?.close(); ses.direct?.close(); ses = null; store('guest', null); home();
+    ses.close = () => {}; clearInterval(ses.timer); ses.room?.close(); ses.direct?.close(); ses = null; if (why !== 'ver') store('guest', null); home();   // po aktualizacji można wrócić do tej samej gry
     show(`<h2>Nie jesteś w grze</h2><p>${{ full: 'W tej grze nie ma już wolnych miejsc.', started: 'Ta gra już trwa. Poproś o nową.', kick: 'Gospodarz usunął Cię z gry.', closed: 'Gospodarz zakończył grę.', ver: 'Macie różne wersje gry. Zamknijcie ją i otwórzcie ponownie przy włączonym internecie na obu telefonach.' }[why] || 'Tej gry już nie ma.'}</p><button class="btn main" data-a="hide">Zamknij</button>`);
   });
   ses.onemote = bubble;
@@ -105,7 +105,7 @@ function guest(o) {
 }
 function update() {
   if (!ses) return; const v = ses.view(); if (!v) return; const was = V; V = v;
-  if (v.host) { const sv = ses.save(); store('save', v.phase === 'lobby' || (v.phase === 'end' && v.round >= v.cfg.rounds) ? null : sv); }
+  if (v.host) { const sv = ses.save(); store('save', (v.phase === 'lobby' && !v.online) || (v.phase === 'end' && v.round >= v.cfg.rounds) ? null : sv); }
   if (v.phase === 'lobby') { if ($('#qrstep')) return; return lobby(); }
   if (!U || U.tn !== v.tn || U.seat !== v.seat) newTurn(was);
   if (drag) { stale = true; return; }
@@ -114,14 +114,14 @@ function update() {
   render(); overlay(); if (drew >= 0) { snd('dobiera'); if (drew !== v.seat) flyBack(drew); } else if (was && was.tn !== v.tn && v.last?.type === 'play' && v.last.seat !== v.seat) snd('stuk');
 }
 function newTurn(was) {
-  const v = V, had = U && U.seat === v.seat && U.round === v.round;
+  const v = V, had = U && U.seat === v.seat && U.id === v.id;
   if (drag) { drag.end(); drag = null; }
   const seen = had ? new Set(U.hand) : null, fresh = seen ? v.hand.filter(x => !seen.has(x)) : [];
-  U = { tn: v.tn, seat: v.seat, round: v.round, hand: v.hand.slice(), D: onGrid(v.table, v.pos), lv: v.lv || 0, hist: [], sel: new Set(), fresh: fresh.length ? new Set(fresh) : had && was?.turn !== v.seat ? U.fresh : new Set(), deal: !had && v.phase === 'play' && !v.table.length && v.players[v.seat].n >= 14, snap: null, sent: false, closed: false };
+  U = { tn: v.tn, seat: v.seat, id: v.id, hand: v.hand.slice(), D: onGrid(v.table, v.pos), lv: v.lv || 0, hist: [], sel: new Set(), fresh: fresh.length ? new Set(fresh) : had && was?.turn !== v.seat ? U.fresh : new Set(), deal: !had && v.phase === 'play' && !v.table.length && v.players[v.seat].n >= 14, snap: null, sent: false, closed: false };
   if (!was || was.phase !== 'play') lockLand(true);
   if (v.pass && v.phase === 'play' && (!was || was.seat !== v.seat || was.phase !== 'play')) { U.curtain = true; ses.hold = true; }
   if (mine() && !U.curtain) announce();
-  if (v.phase === 'end') { v.result.winners.includes(v.seat) ? snd('wygrana') : snd('przegrana'); }
+  if (v.phase === 'end') { v.pass || v.result.winners.includes(v.seat) ? snd('wygrana') : snd('przegrana'); }
 }
 const mine = () => V && V.phase === 'play' && V.turn === V.seat && !V.paused && !V.lost;
 const own = id => V.hand.includes(id), tbl = D => D.map(s => s.t), psn = D => D.map(s => [s.r, s.c]);
@@ -197,7 +197,7 @@ function render() {
   <div class="table">${D.length ? '' : `<p class="empty">${my ? 'Przeciągnij płytki z ręki w dowolne miejsce stołu' : 'Stół jest pusty. Czekamy na pierwszy ruch.'}</p>`}<div class="board" data-c="${C}" data-r="${Rw}" style="--cc:${C};--rr:${Rw}">${D.map((s, i) => { const a = E.arrange(s.t); return `<div class="set ${a.ok ? '' : 'bad'}" data-set="${i}" style="--x:${s.c};--y:${s.r}">${a.order.map((x, k) => tile(x, { val: a.kind && s.t.length > 1 ? a.vals[k] : 0, c: a.cols[k], k: (U.sel.has(x) ? 'sel ' : '') + (!base.has(x) ? 'mine' : lastIds.has(x) && !changed ? (v.last.seat === v.seat ? 'new soft' : 'new') : '') })).join('')}</div>`; }).join('')}<div class="spot" hidden></div></div></div>
   <div class="info"><div class="bar"><i id="bar"></i></div><p>${status(st, left)}</p><span class="pool">Pula ${v.pool}</span><span class="sec" id="sec"></span></div>
   <div class="rackwrap"><div class="rack" style="--cols:${R.cols};--rows:${R.rows}">${R.a.map((x, i) => `<div class="slot" data-slot="${i}">${x === null || on.has(x) ? '' : tile(x, { k: (U.sel.has(x) ? 'sel ' : '') + (U.fresh.has(x) ? 'new' : '') })}</div>`).join('')}</div></div>
-  <div class="acts"><button class="btn" data-a="sort" data-m="run" aria-label="Ułóż rękę w ciągi">789</button><button class="btn" data-a="sort" data-m="group" aria-label="Ułóż rękę w grupy">777</button><button class="btn" data-a="undo" aria-label="Cofnij" ${my && changed ? '' : 'disabled'}>${ICON.undo}</button><button class="btn" data-a="undoall" aria-label="Cofnij wszystko" ${my && changed ? '' : 'disabled'}>${ICON.all}</button><button class="btn" data-a="menu" aria-label="Menu">${ICON.menu}</button>${v.pass ? '' : '<button class="btn emo" data-a="emotes" aria-label="Wyślij reakcję">' + face(v.players[v.seat].av, 'smiech') + '</button>'}<button class="btn main" data-a="end" ${my && !U.sent ? '' : 'disabled'}>${!my ? 'Zaczekaj' : st.played.length || (st.err && st.err !== 'none') ? 'Zatwierdź' : v.pool ? 'Dobierz' : 'Pasuj'}</button></div></div>`;
+  <div class="acts"><button class="btn" data-a="sort" data-m="run" aria-label="Ułóż rękę w ciągi">789</button><button class="btn" data-a="sort" data-m="group" aria-label="Ułóż rękę w grupy">777</button><button class="btn" data-a="undo" aria-label="Cofnij" ${my && changed && !U.sent ? '' : 'disabled'}>${ICON.undo}</button><button class="btn" data-a="undoall" aria-label="Cofnij wszystko" ${my && changed && !U.sent ? '' : 'disabled'}>${ICON.all}</button><button class="btn" data-a="menu" aria-label="Menu">${ICON.menu}</button>${v.pass ? '' : '<button class="btn emo" data-a="emotes" aria-label="Wyślij reakcję">' + face(v.players[v.seat].av, 'smiech') + '</button>'}<button class="btn main" data-a="end" ${my && !U.sent ? '' : 'disabled'}>${!my ? 'Zaczekaj' : st.played.length || (st.err && st.err !== 'none') ? 'Zatwierdź' : v.pool ? 'Dobierz' : 'Pasuj'}</button></div></div>`;
   stage.classList.toggle('my', !!my && !U.curtain); fit(); if (sc) $('.table').scrollTo(...sc); clock(); if (!U.curtain) glide(before || new Map());
 }
 function status(st, hand) {
@@ -207,7 +207,7 @@ function status(st, hand) {
   if (v.paused === 'net') return `${esc(v.players.find(p => p.off)?.name || 'Gracz')} nie ma połączenia. Czas stoi, gra poczeka.`;
   if (v.paused) return 'Gra wstrzymana.';
   if (U.sent) return 'Wysyłam ruch…';
-  if (!mine()) return `Ruch: ${name}. ` + (L && L.seat === v.seat ? (L.late ? `Czas minął, dobierasz ${tiles(L.n).replace('płytka', 'płytkę')}.` : L.type === 'draw' ? 'Dobrana płytka świeci na różowo.' : '') : '');
+  if (!mine()) return `Ruch: ${name}. ` + (L && L.seat === v.seat ? (L.late && L.n ? `Czas minął, dobierasz ${tiles(L.n).replace('płytka', 'płytkę')}.` : L.type === 'draw' ? 'Dobrana płytka świeci na różowo.' : '') : '');
   if (st.err === 'foreign') return 'Najpierw wyłóż własne układy za 30 punktów. Cudze ruszysz w następnym ruchu.';
   if (st.err === 'bad') return v.players[v.seat].melded ? 'Popraw układy w czerwonej ramce.' : `Wyłożone ${st.sum} z ${v.cfg.meld} punktów. Popraw czerwone układy.`;
   if (st.err === 'meld') return `Wyłożone ${st.sum} z ${v.cfg.meld} punktów.`;
@@ -328,7 +328,17 @@ const copy = D => D.map(s => ({ ...s, t: s.t.slice() }));
 function commit(b) {
   if (!mine() || U.sent) return; U.hist.push({ D: copy(U.D), lv: U.lv }); U.D = b.sets; U.lv = b.lv; U.sel.clear(); after();
 }
-function after() { if (state().ok) U.snap = { D: copy(U.D), lv: U.lv }; snd('stuk'); ses.draft(V.tn, tbl(U.D), V.seat, psn(U.D), U.lv); render();
+// Ostatni poprawny układ tego ruchu. Po wycofaniu wszystkich płytek nie ma czego zapisywać.
+function lastGood() {
+  for (const h of [{ D: U.D, lv: U.lv }, ...U.hist.slice().reverse()]) { const r = E.check(V.table, V.hand, V.players[V.seat].melded, tbl(h.D), V.cfg.meld); if (r.ok) return { D: copy(h.D), lv: h.lv }; if (r.err === 'none') return null; }
+  return null;
+}
+// Położenia układów w kolejności stołu gospodarza. Bez wyłożenia układy muszą być te same, inaczej zostają stare położenia.
+function sameSpots() {
+  const k = s => s.slice().sort((a, b) => a - b).join(), m = new Map(U.D.map(s => [k(s.t), [s.r, s.c]])), p = V.table.map(s => m.get(k(s)));
+  return p.length === U.D.length && p.every(Boolean) ? { pos: p, lv: U.lv } : {};
+}
+function after() { U.snap = lastGood(); snd('stuk'); ses.draft(V.tn, tbl(U.D), V.seat, psn(U.D), U.lv); render();
   const won = u => mine() && !u.sent && state().ok && V.hand.every(x => u.D.some(s => s.t.includes(x))), u = U;
   if (won(u)) setTimeout(() => { if (U === u && won(u)) endTurn(); }, 450);          // ostatnia płytka na stole: wygrana bez zatwierdzania
 }
@@ -423,7 +433,7 @@ app.addEventListener('pointerdown', e => {
 function endTurn() {
   if (!mine() || U.sent) return; const s = state();
   if (s.err && s.err !== 'none') return toast({ bad: 'Każdy układ musi mieć co najmniej 3 pasujące płytki.', meld: `Pierwsze wyłożenie to co najmniej ${V.cfg.meld} punktów. Masz ${s.sum}.`, foreign: 'Przed pierwszym wyłożeniem nie ruszaj cudzych układów.' }[s.err] || 'Ten układ nie przejdzie. Cofnij zmiany.', 3400);
-  U.sent = true; const r = ses.act(V.tn, { ...(s.ok ? { table: tbl(U.D) } : {}), pos: psn(U.D), lv: U.lv }); if (!r.ok && U) { U.sent = false; toast('Tego ruchu nie można wykonać.'); } else if (U.sent) render();
+  U.sent = true; const r = ses.act(V.tn, s.ok ? { table: tbl(U.D), pos: psn(U.D), lv: U.lv } : sameSpots()); if (!r.ok && U) { U.sent = false; toast('Tego ruchu nie można wykonać.'); } else if (U.sent) render();
 }
 
 // --- kody QR ---
@@ -498,8 +508,8 @@ const A = {
   share() { const d = { title: 'Husky i Kicia', text: `Zagraj ze mną! Kod gry: ${V.code}`, url: url() }; navigator.share ? navigator.share(d).catch(() => {}) : navigator.clipboard.writeText(d.url).then(() => toast('Link skopiowany.'), () => toast(d.url, 6000)); },
   roomqr() { show(`<div id="qrstep" class="stack"><h2>Zeskanuj aparatem drugiego telefonu</h2>${qr(url())}<button class="btn main" data-a="stoppair">Zamknij</button></div>`); },
   paste() { const t = $('#ptxt').value.trim(); if (!onText?.(t)) toast('To nie jest właściwy kod.'); },
-  end: endTurn, undo() { if (U.hist.length) { const h = U.hist.pop(); U.D = h.D; U.lv = h.lv; U.snap = null; U.sel.clear(); after(); } },
-  undoall() { if (!U.hist.length) return; U.D = onGrid(V.table, V.pos); U.lv = V.lv || 0; U.hist = []; U.snap = null; U.sel.clear(); after(); toast('Wszystko wróciło na miejsce.'); },
+  end: endTurn, undo() { if (U.hist.length && mine() && !U.sent) { const h = U.hist.pop(); U.D = h.D; U.lv = h.lv; U.snap = null; U.sel.clear(); after(); } },
+  undoall() { if (!U.hist.length || !mine() || U.sent) return; U.D = onGrid(V.table, V.pos); U.lv = V.lv || 0; U.hist = []; U.snap = null; U.sel.clear(); after(); toast('Wszystko wróciło na miejsce.'); },
   sort(e) { const R = rack(); keep(sorted(e.dataset.m, R.rows)); U.sel.clear(); render(); },
   emotes, emote(e) { ses.emote(+e.dataset.k); A.emoteoff(); }, emoteoff() { hide(); delete modal.dataset.k; overlay(); },
   clean() { hide(); delete modal.dataset.k; if (mine() && U.D.length) commit(clean(tbl(U.D))); },
@@ -521,7 +531,7 @@ document.addEventListener('contextmenu', e => e.target.closest('.tile') && e.pre
 addEventListener('resize', () => { if (!$('.game')) return orient(); const was = land; orient(); if (drag) return fit(); was === land || !U ? fit() : render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ses) { awake(true); ses.room?.wake(); ses.hi?.(); } });
 addEventListener('hashchange', start);
-function start() { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) { history.replaceState(null, '', location.pathname); leaveQuiet(); join(c); } else if (!ses) home(); }
+function start() { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) { history.replaceState(null, '', location.pathname); if (ses && V?.code === c) return; if (!ses && load('save', null)?.code === c) { home(); return toast('To kod Twojej gry. Wróć do niej przyciskiem poniżej.', 4000); } leaveQuiet(); join(c); } else if (!ses) home(); }
 start();
 if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !ses && !$('#f')) location.reload(); }); }
 navigator.storage?.persist?.();

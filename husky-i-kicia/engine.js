@@ -77,6 +77,7 @@ const key = s => s.slice().sort((a, b) => a - b).join();
 
 // Czy ruch jest dozwolony. err: kod powodu, bad: numery złych układów.
 export function check(prev, hand, melded, next, meld) {
+  if (!Array.isArray(next) || !next.every(Array.isArray)) return { ok: false, err: 'cheat', played: [], bad: [], sum: 0 };
   const before = prev.flat(), after = next.flat(), H = new Set(hand), B = new Set(before);
   const played = after.filter(x => !B.has(x));
   if (new Set(after).size !== after.length || played.some(x => !H.has(x)) || next.some(s => !s.length)) return { ok: false, err: 'cheat', played, bad: [], sum: 0 };
