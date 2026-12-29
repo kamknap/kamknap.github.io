@@ -1,6 +1,6 @@
 // Gospodarz trzyma prawdziwy stan gry. Goście dostają tylko swój widok: cudzych płytek nikt nie widzi.
-import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js'; import { carry, join, settle } from './board.js';
-export const PROTO = 2;
+import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js'; import { BOTS } from './art.js'; import { carry, join, settle } from './board.js';
+export const PROTO = 3;
 const GONE = 9000, GRACE = 4000;
 
 export function viewOf(g, seat, extra) {
@@ -21,9 +21,9 @@ export class Host {
   }
   static create(cfg, mode, me, names) {
     const players = [{ name: me.name, av: me.av, kind: 'me' }];
-    if (mode === 'bots') for (let i = 1; i < cfg.players; i++) players.push({ name: ['Burek', 'Mruczek', 'Azor'][i - 1], av: i % 4, kind: 'bot' });
+    if (mode === 'bots') for (let i = 1; i < cfg.players; i++) players.push({ name: '', av: i, kind: 'bot' });
     if (mode === 'local') { players[0].name = names[0]; for (let i = 1; i < cfg.players; i++) players.push({ name: names[i], av: i, kind: 'local' }); }
-    if (mode === 'bots' || mode === 'local') players.forEach((p, i) => { p.av = i ? [0, 1, 2, 3].filter(a => a !== players[0].av)[i - 1] : p.av; });
+    if (mode === 'bots' || mode === 'local') players.forEach((p, i) => { p.av = i ? [0, 1, 2, 3].filter(a => a !== players[0].av)[i - 1] : p.av; if (p.kind === 'bot') p.name = BOTS[p.av]; });
     return { g: E.newGame(cfg, players), code: rid(6), online: mode === 'online', mode };
   }
   save() { return { g: this.g, code: this.code, online: this.online }; }
@@ -38,7 +38,7 @@ export class Host {
   push() { this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'state', s: viewOf(this.g, i) }); }); }
   clock() { const g = this.g; g.left = g.cfg.time ? g.cfg.time * 1000 : null; this.drafts = null; this.botAt = Date.now() + 1100 + Math.random() * 900; }
   start() { if (this.g.players.length < 2 || !['lobby', 'end'].includes(this.g.phase)) return; if (this.g.phase === 'end' && this.g.round >= this.g.cfg.rounds) { this.g.players.forEach(p => p.score = 0); this.g.round = 0; } E.startRound(this.g); this.g.pos = []; this.g.lv = 0; this.g.id = rid(6); this.clock(); this.changed(); }
-  addBot() { const g = this.g; if (g.phase === 'lobby' && g.players.length < g.cfg.players) { g.players.push({ name: ['Burek', 'Mruczek', 'Azor'][g.players.filter(p => p.kind === 'bot').length], av: this.freeAv(0), kind: 'bot', score: 0, hand: [], melded: false }); this.changed(); } }
+  addBot() { const g = this.g; if (g.phase === 'lobby' && g.players.length < g.cfg.players) { const av = this.freeAv(1); g.players.push({ name: BOTS[av], av, kind: 'bot', score: 0, hand: [], melded: false }); this.changed(); } }
   kick(i) { const g = this.g; if (g.phase === 'lobby' && i) { const [p] = g.players.splice(i, 1); this.links.get(p.gid)?.({ t: 'no', why: 'kick' }); this.changed(); } }
   freeAv(w) { const u = this.g.players.map(p => p.av); return !u.includes(w) ? w : [0, 1, 2, 3].find(a => !u.includes(a)) ?? 0; }
   pause(on) { this.g.paused = on ? 'host' : null; this.changed(); }
@@ -53,7 +53,7 @@ export class Host {
     this.clock(); this.changed(); return r;
   }
   emote(k, seat = this.view().seat) {                     // reakcje: 0-5 miny, od 10 teksty
-    const now = Date.now(); this.emAt ??= {}; if (!Number.isInteger(k) || k < 0 || k > 40 || now - (this.emAt[seat] || 0) < 900) return;
+    const now = Date.now(); this.emAt ??= {}; if (!Number.isInteger(k) || k < 0 || k > 60 || now - (this.emAt[seat] || 0) < 900) return;
     this.emAt[seat] = now; this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'em', seat, k }); });
     this.onemote?.(seat, k);
   }
@@ -62,8 +62,8 @@ export class Host {
     const all = new Set([...g.table.flat(), ...g.players[seat].hand]);
     if (table.length > 60 || table.some(s => !Array.isArray(s) || !s.length || s.some(x => !all.has(x)))) return;
     const b = settle(table, pos, Math.max(lv | 0, g.lv)); table = b.sets.map(s => s.t); pos = b.sets.map(s => [s.r, s.c]); lv = b.lv;
-    this.drafts = { table, pos, lv };
-    g.players.forEach((p, i) => { if (p.kind === 'net' && i !== seat && !p.off) this.links.get(p.gid)?.({ t: 'draft', tn, table, pos, lv }); });
+    this.drafts = { table, pos, lv }; const q = this.dq = Math.max(Date.now(), (this.dq || 0) + 1);
+    g.players.forEach((p, i) => { if (p.kind === 'net' && i !== seat && !p.off) this.links.get(p.gid)?.({ t: 'draft', tn, table, pos, lv, q }); });
     if (!this.isLocal(seat)) this.onchange();
   }
   msg(gid, m, send) {
@@ -82,7 +82,7 @@ export class Host {
     const p = g.players[i]; if (p.off) { p.off = false; this.changed(); return; }
     if (m.t === 'act') { const r = this.act(m.tn, m.a || {}, i); if (!r.ok) send({ t: 'state', s: viewOf(g, i) }); }
     else if (m.t === 'em') this.emote(m.k, i);
-    else if (m.t === 'draft') this.draft(m.tn, m.table, i, m.pos, m.lv);
+    else if (m.t === 'draft' && !(m.tn === this.gq?.tn && m.q <= this.gq.q) && (this.gq = { tn: m.tn, q: m.q })) this.draft(m.tn, m.table, i, m.pos, m.lv);
     else if (m.t === 'hi' || m.v !== g.v) send({ t: 'state', s: viewOf(g, i) });
     else send({ t: 'pong', left: g.left });
   }
@@ -123,7 +123,8 @@ export class Guest {
       if (this.pending && m.s.tn !== this.pending.tn) this.pending = null;
       this.s = m.s; this.leftAt = Date.now(); this.onchange();
     } else if (m.t === 'em') this.onemote?.(m.seat, m.k);
-    else if (m.t === 'draft') { this.dr = m; this.onchange(); }
+    else if (m.t === 'draft') { if (this.dr?.tn === m.tn && m.q <= this.dr.q) return; this.dr = m;   // sieć może zamienić kolejność
+      this.onchange(); }
     else if (m.t === 'pong') { if (this.s && !this.s.paused) { this.s.left = m.left; this.leftAt = Date.now(); } if (was) this.onchange(); }
   }
   tick() {
@@ -134,7 +135,7 @@ export class Guest {
     if (this.s && this.lost !== this.wl) { this.wl = this.lost; this.onchange(); }
   }
   act(tn, a) { this.pending = { tn, a }; this.tx({ t: 'act', tn, a, v: this.s.v }); this.onchange(); return { ok: true }; }
-  draft(tn, table, seat, pos, lv) { this.tx({ t: 'draft', tn, table, pos, lv, v: this.s.v }); }
+  draft(tn, table, seat, pos, lv) { this.tx({ t: 'draft', tn, table, pos, lv, q: this.dq = Math.max(Date.now(), (this.dq || 0) + 1), v: this.s.v }); }
   emote(k) { this.tx({ t: 'em', k, v: this.s.v }); }
   relink(direct) { this.direct?.close(); this.direct = direct; direct.onmsg = m => this.msg(m); this.hi(); }
   close() { this.tx({ t: 'bye' }); clearInterval(this.timer); setTimeout(() => { this.room?.close(); this.direct?.close(); }, 400); }

@@ -10,10 +10,11 @@ test('układy', () => {
   assert.deepEqual(E.arrange([T(0,12),T(0,13),E.CAT]).vals, [11,12,13]);
   assert(ok([...Array(13)].map((_, i) => T(1, i + 1)))); assert(!ok([...[...Array(13)].map((_, i) => T(1, i + 1)), E.CAT]));
 });
-test('dzielenie ciągu', () => {
-  assert.equal(E.tidy([1,2,3,4,5,3].map((n,i)=>T(0,n,i===5?1:0))).length, 2);
-  assert.equal(E.tidy([1,2,3,5,6,7].map(n=>T(0,n))).length, 2); assert.equal(E.tidy([1,2,3,4,2].map((n,i)=>T(0,n,i===4?1:0))).length, 1);
-  assert(E.tidy([1,2,3,4,5,6,4].map((n,i)=>T(0,n,i===6?1:0))).every(ok));
+test('dzielenie i dopasowanie', () => {
+  const S = (...n) => n.map(x => T(0, Math.floor(x), x % 1 ? 1 : 0)), L = a => a.map(p => p.map(E.num));
+  assert.deepEqual(L(E.tidy(S(1, 2, 3, 4, 5, 3.5))), [[1, 2, 3], [3, 4, 5]]); assert.deepEqual(L(E.tidy(S(1, 2, 3, 4, 2.5))), [[1, 2], [2, 3, 4]]); assert.deepEqual(L(E.tidy(S(1, 2, 3, 4, 5, 3.5, 4.5))), [[1, 2, 3, 4], [3, 4, 5]]);
+  assert.deepEqual(L(E.split(S(1, 2, 4, 5, 6))), [[1, 2], [4, 5, 6]]); assert.equal(E.split([T(0, 4), E.CAT, T(0, 6)]).length, 1);
+  for (const x of [S(1, 2, 3, 7), S(1, 2, 3, 3.5), [T(0, 5), T(1, 6)], [T(0, 5), T(1, 5), T(2, 5), T(3, 5), E.CAT]]) assert(!E.matches(x)); assert(E.matches([T(0, 5), T(0, 6)]) && E.matches([E.CAT]) && E.matches([T(0, 5), T(1, 5)]));
 });
 test('pierwsze wyłożenie', () => {
   const tens = [T(0,10),T(1,10),T(2,10)], low = [T(0,2),T(1,2),T(2,2)], tab = [[T(3,4),T(3,5),T(3,6)]];

@@ -48,24 +48,27 @@ function asRun(t, js) {
   return { kind: 'run', order, vals, cols: vals.map(() => c), sum: vals.reduce((a, b) => a + b, 0) };
 }
 
-// Porządkuje układ po ruchu: 1 2 3 3 4 5 lub 1 2 3 . 5 6 7 dzieli na dwa poprawne ciągi.
+// Układa po dołożeniu. Druga taka sama liczba dzieli ciąg: 1 2 3 4 5 + 3 daje 1 2 3 oraz 3 4 5.
 export function tidy(ids) {
-  const a = arrange(ids);
-  if (a.kind) return [a.order];
-  const t = ids.filter(x => !isJ(x)).sort((x, y) => num(x) - num(y));
-  if (ids.length >= 6 && t.length === ids.length && t.every(x => col(x) === col(t[0]))) {
-    const parts = [];
-    for (const x of t) { const p = parts.find(p => num(p[p.length - 1]) === num(x) - 1); p ? p.push(x) : parts.push([x]); }
-    if (parts.every(p => p.length >= 3)) return parts;
-    // duplikat w środku ciągu: tnij tak, by obie części miały co najmniej 3 płytki
-    const vs = t.map(num), d = vs.findIndex((v, i) => i && v === vs[i - 1]);
-    if (d > 0 && new Set(vs).size === vs.length - 1) {
-      const A = t.slice(0, d), B = t.slice(d);
-      if (A.length >= 3 && B.length >= 3 && arrange(A).ok && arrange(B).ok) return [A, B];
+  const a = arrange(ids); if (a.kind) return [a.order];
+  if (!ids.some(isJ)) {
+    const t = ids.slice().sort((x, y) => num(x) - num(y)), dup = t.filter((x, i) => i && num(x) === num(t[i - 1])).map(num);
+    if (dup.length) {
+      const lo = Math.min(...dup), hi = Math.max(...dup), A = [], B = [], used = new Set();
+      for (const x of t) { const n = num(x); if (n < lo || (n <= hi && !used.has(n))) { A.push(x); used.add(n); } else B.push(x); }
+      if (A.length > 1 && B.length > 1 && arrange(A).kind === 'run' && arrange(B).kind === 'run') return [A, B];
     }
   }
   return [ids.slice()];
 }
+// Po zabraniu płytki ze środka: 1 2 . 4 5 6 rozpada się na dwa kawałki.
+export function split(ids) {
+  if (arrange(ids).kind || ids.every(isJ)) return ids.length ? [ids.slice()] : [];
+  const out = []; let s = [];
+  for (const x of ids) { if (s.length && !arrange([...s, x]).kind && ![...s, x].every(isJ)) { out.push(s); s = []; } s.push(x); }
+  out.push(s); return out;
+}
+export const matches = ids => ids.every(isJ) || tidy(ids).every(p => arrange(p).kind);
 
 const key = s => s.slice().sort((a, b) => a - b).join();
 

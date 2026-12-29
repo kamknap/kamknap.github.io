@@ -1,5 +1,5 @@
 // Prosty przeciwnik: wykłada układy z ręki, dokłada do stołu i zabiera wolne końcówki.
-import { arrange, tidy, check, isJ, num, col } from './engine.js';
+import { arrange, tidy, split, check, isJ, num, col } from './engine.js';
 
 function setsFrom(hand) {
   const js = hand.filter(isJ), t = hand.filter(x => !isJ(x)), out = [];
@@ -54,7 +54,7 @@ export function botMove(table, hand, melded, meld) {
     out: for (const p of pairs) for (let i = 0; i < T.length; i++) {
       if (T[i].length < 4 || T[i].some(isJ)) continue;
       for (const x of T[i]) {
-        const rest = tidy(T[i].filter(y => y !== x));
+        const rest = split(T[i].filter(y => y !== x));
         if (rest.every(r => arrange(r).ok) && arrange([...p, x]).ok) { T.splice(i, 1, ...rest, [...p, x]); take(p); again = true; break out; }
       }
     }

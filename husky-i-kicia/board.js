@@ -1,21 +1,20 @@
 // Położenie układów na stole. Siatka jest wspólna dla wszystkich telefonów, więc każdy widzi ten sam stół.
 import { arrange } from './engine.js';
-export const LEVELS = [[20, 5], [24, 6], [28, 7], [32, 8], [36, 9]];   // [kolumny, rzędy]; stół rośnie, gdy brakuje miejsca
-const fits = (done, r, c, n, [C, R]) => r >= 0 && r < R && c >= 0 && c + n <= C && !done.some(s => s.r === r && c < s.c + s.t.length + 1 && s.c < c + n + 1);
+export const LEVELS = [[13, 3], [17, 4], [21, 5], [25, 6], [29, 7], [33, 8]];   // [kolumny, rzędy]: im więcej płytek, tym większy stół i mniejsze klocki
+const FULL = .6, TOP = LEVELS.length - 1;
+const fits = (done, r, c, n) => !done.some(s => s.r === r && c < s.c + s.t.length + 1 && s.c < c + n + 1);
 export function spot(done, want, n, lv) {                 // najbliższe wolne miejsce, z odstępem 1 pola od sąsiada
-  for (; lv < LEVELS.length; lv++) {
-    const [C, R] = LEVELS[lv]; let best = null, bd = Infinity;
-    for (let r = 0; r < R; r++) for (let c = 0; c + n <= C; c++) {
-      const d = want ? ((r - want[0]) * 1.4) ** 2 + (c - want[1]) ** 2 : r * C + c;
-      if (d < bd && fits(done, r, c, n, LEVELS[lv])) { best = [r, c]; bd = d; }
-    }
-    if (best) return { at: best, lv };
+  const [C, R] = LEVELS[lv]; let best = null, bd = Infinity;
+  for (let r = 0; r < R; r++) for (let c = 0; c + n <= C; c++) {
+    const d = want ? ((r - want[0]) * 1.4) ** 2 + (c - want[1]) ** 2 : r * C + c;
+    if (d < bd && fits(done, r, c, n)) { best = [r, c]; bd = d; }
   }
-  return null;
+  return best;
 }
-// Przenosi położenia ze starego stołu na nowy. Nietknięte układy stoją, zmienione zostają jak najbliżej.
+const shift = (p, lv) => p && [p[0] + (lv % 2 ? 0 : 1), p[1] + 2];          // większy stół dostaje brzeg z każdej strony
+// Przenosi położenia na nowy stół. Nowy układ dostaje swoje miejsce, a te, które tam leżały, odsuwają się obok.
 export function carry(old, next, lv, fresh = -1, want = null) {
-  const jobs = next.map((ids, i) => {
+  let jobs = next.map((ids, i) => {
     const t = arrange(ids).order; let at = null, same = false;
     if (i === fresh) at = want;
     else {
@@ -25,20 +24,26 @@ export function carry(old, next, lv, fresh = -1, want = null) {
         const k = t.findIndex(x => o.t.includes(x)); at = [o.r, o.c + o.t.indexOf(t[k]) - k]; same = n === t.length && n === o.t.length;
       }
     }
-    return { i, t, at, rank: same ? 0 : at ? 1 : 2 };
-  });
-  const done = [];
-  for (const j of jobs.slice().sort((a, b) => a.rank - b.rank || a.i - b.i)) {
-    const s = spot(done, j.at, j.t.length, lv);
-    if (!s) return pack(next);
-    lv = s.lv; done.push({ i: j.i, t: j.t, r: s.at[0], c: s.at[1] });
+    return { i, t, at, rank: i === fresh ? 0 : same ? 2 : at ? 1 : 3 };
+  }).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const need = next.reduce((a, s) => a + s.length + 1, 0);
+  for (;;) {
+    const [C, R] = LEVELS[lv], done = [];
+    if (need <= C * R * FULL || lv === TOP) for (const j of jobs) { const p = spot(done, j.at, j.t.length, lv); if (!p) break; done.push({ i: j.i, t: j.t, r: p[0], c: p[1] }); }
+    if (done.length === jobs.length) return { sets: done.sort((a, b) => a.i - b.i).map(({ t, r, c }) => ({ t, r, c })), lv };
+    if (lv === TOP) return pack(next);
+    lv++; jobs = jobs.map(j => ({ ...j, at: shift(j.at, lv) }));
   }
-  return { sets: done.sort((a, b) => a.i - b.i).map(({ t, r, c }) => ({ t, r, c })), lv };
 }
 function pack(next) {                                      // awaryjnie: ciasno, od lewego górnego rogu
-  const lv = LEVELS.length - 1, done = [];
-  for (const ids of next) { const t = arrange(ids).order, s = spot(done, null, t.length, lv); done.push({ t, r: s ? s.at[0] : 0, c: s ? s.at[1] : 0 }); }
-  return { sets: done, lv };
+  const done = [];
+  for (const ids of next) { const t = arrange(ids).order, s = spot(done, null, t.length, TOP); done.push({ t, r: s ? s[0] : 0, c: s ? s[1] : 0 }); }
+  return { sets: done, lv: TOP };
+}
+// Sprzątanie: ciągi według koloru, potem grupy według liczb.
+export function clean(sets) {
+  const k = s => { const a = arrange(s); return (a.kind === 'run' ? 0 : a.kind ? 1000 : 2000) + (a.kind === 'run' ? a.cols[0] * 100 : 0) + (a.vals[0] || 0); };
+  return carry([], sets.slice().sort((a, b) => k(a) - k(b)), 0);
 }
 export const join = (table, pos) => table.map((t, i) => ({ t, r: pos?.[i]?.[0] ?? 0, c: pos?.[i]?.[1] ?? 0 }));
 // Gospodarz nie ufa położeniom z sieci: poprawia te poza stołem lub nachodzące na siebie.
