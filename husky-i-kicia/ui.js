@@ -1,11 +1,11 @@
-import * as E from './engine.js'; import { AV, AVN, SIGN, SIGNN, husky, cat } from './art.js';
-import { Host, Guest } from './game.js'; import { rid, Direct } from './net.js';
+import * as E from './engine.js'; import { face, MOODS, lines, AV, AVN, SIGN, SIGNN, husky, cat } from './art.js';
+import { Host, Guest } from './game.js'; import { rid, Direct } from './net.js'; import { LEVELS, carry, join as onGrid } from './board.js';
 
-const $ = (q, r = document) => r.querySelector(q), app = $('#app'), modal = $('#modal');
+const $ = (q, r = document) => r.querySelector(q), app = $('#app'), stage = $('#stage'), modal = $('#modal');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const load = (k, d) => { try { return JSON.parse(localStorage['hk_' + k]) ?? d } catch { return d } };
 const store = (k, v) => { try { v === null ? localStorage.removeItem('hk_' + k) : localStorage['hk_' + k] = JSON.stringify(v) } catch {} };
-const me = load('me', { name: '', av: 0 }), pref = load('pref', { sound: true, sort: 'run' });
+const me = load('me', { name: '', av: 0 }), pref = load('pref', { sound: true });
 const cfg0 = load('cfg', { ...E.DEFAULTS });
 let ses = null, V = null, U = null, drag = null, stale = false, stream = null, lock = null, link = null;
 
@@ -20,21 +20,30 @@ const tiles = n => `${n} ${pl(n, 'płytka', 'płytki', 'płytek')}`;
 const standalone = () => matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone;
 const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function awake(on) { try { if (on && !lock) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => lock = null; } else if (!on) { lock?.release(); lock = null; } } catch { lock = null; } }
-function full() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => toast('Ta przeglądarka nie pozwala na pełny ekran. Dodaj grę do ekranu głównego.')); }
+// Gra jest pozioma. Gdy telefon ma blokadę obrotu, obracamy sam obraz, a dotyk przeliczamy.
+let rot = false, land = false;
+function orient() {
+  const game = !!$('.game') && !$('#qrstep'), W = innerWidth, H = innerHeight; rot = game && pref.view !== 'free' && H > W; land = game && (rot || W > H);
+  stage.className = (rot ? 'rot ' : '') + (land ? 'land' : '') + (land && Math.max(W, H) < 700 ? ' tiny' : ''); stage.style.cssText = rot ? `width:${H}px;height:${W}px;left:${W}px` : '';
+}
+function lockLand(on) { try { on && pref.view !== 'free' ? screen.orientation.lock('landscape').catch(() => {}) : screen.orientation.unlock(); } catch {} }
+const toStage = (x, y) => rot ? [y, innerWidth - x] : [x, y], toView = (x, y) => rot ? [innerWidth - y, x] : [x, y];
+const srect = el => { const r = el.getBoundingClientRect(); return rot ? { x: r.top, y: innerWidth - r.right, w: r.height, h: r.width } : { x: r.left, y: r.top, w: r.width, h: r.height }; };
+function full() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => $('.game') && lockLand(true)).catch(() => toast('Ta przeglądarka nie pozwala na pełny ekran. Dodaj grę do ekranu głównego.')); }
 function tile(id, o = {}) {
   if (E.isJ(id)) return `<button class="tile jo ${o.k || ''}" data-id="${id}" aria-label="Joker ${id === E.HUSKY ? 'husky' : 'kot'}${o.val ? ' jako ' + o.val : ''}">${id === E.HUSKY ? husky() : cat()}${o.val ? `<b class="c${o.c}">${o.val}</b>` : ''}</button>`;
   return `<button class="tile c${E.col(id)} ${o.k || ''}" data-id="${id}" aria-label="${E.num(id)} ${SIGNN[E.col(id)]}">${E.num(id)}${SIGN[E.col(id)]}</button>`;
 }
 const T = (c, n, k = 0) => c * 26 + (n - 1) * 2 + k;
-function page(html, back) { stopCam(); app.innerHTML = `<div class="page">${back ? `<div class="top"><button class="back" data-a="${back[0]}" aria-label="Wróć">‹</button><h2>${back[1]}</h2></div>` : ''}${html}</div>`; }
-function show(html, cls = '') { modal.innerHTML = `<div class="box ${cls}" role="dialog" aria-modal="true">${html}</div>`; modal.hidden = false; }
-const hide = () => { modal.hidden = true; modal.innerHTML = ''; };
+function page(html, back) { stopCam(); queueMicrotask(orient); app.innerHTML = `<div class="page">${back ? `<div class="top"><button class="back" data-a="${back[0]}" aria-label="Wróć">‹</button><h2>${back[1]}</h2></div>` : ''}${html}</div>`; }
+function show(html, cls = '') { modal.innerHTML = `<div class="box ${cls}" role="dialog" aria-modal="true">${html}</div>`; modal.hidden = false; orient(); }
+const hide = () => { modal.hidden = true; modal.innerHTML = ''; orient(); };
 
 // --- ekrany ---
 const word = (w, cols) => `<span>${[...w].map((l, i) => `<i class="tile c${cols[i % cols.length]}" style="font-style:normal">${l}${SIGN[cols[i % cols.length]]}</i>`).join('')}</span>`;
 function home() {
   leaveQuiet(); U = null; const sv = load('save', null), gs = load('guest', null);
-  app.innerHTML = `<div class="page home"><div class="hero"><div class="pets">${husky()}${cat()}</div><div class="word"><h1 aria-label="Husky i Kicia">${word('HUSKY', [2, 0, 2, 0, 2])}${word('KICIA', [1, 3, 1, 3, 1])}</h1></div></div>
+  queueMicrotask(orient); app.innerHTML = `<div class="page home"><div class="hero"><div class="pets">${husky()}${cat()}</div><div class="word"><h1 aria-label="Husky i Kicia">${word('HUSKY', [2, 0, 2, 0, 2])}${word('KICIA', [1, 3, 1, 3, 1])}</h1></div></div>
   <div class="stack">${sv ? `<button class="btn main" data-a="resume">Wróć do przerwanej gry</button>` : gs ? `<button class="btn main" data-a="rejoin">Wróć do gry ${esc(gs.code)}</button>` : ''}
   <button class="btn ${sv || gs ? '' : 'main'}" data-a="create">Stwórz grę</button><button class="btn" data-a="join">Dołącz do gry</button>
   <div style="display:flex;gap:10px"><button class="btn link" data-a="help">Zasady</button><button class="btn link" data-a="install">${standalone() ? 'Gra w samolocie' : 'Pełny ekran i samolot'}</button></div></div></div>`;
@@ -82,9 +91,9 @@ function lobby() {
 }
 
 // --- sesje ---
-function leaveQuiet() { stopCam(); if (ses) { ses.close(); ses = null; } V = null; hide(); awake(false); }
+function leaveQuiet() { stopCam(); if (ses) { ses.close(); ses = null; } V = null; hide(); awake(false); lockLand(false); app.style.filter = ''; document.querySelectorAll('.bubble').forEach(b => b.remove()); delete modal.dataset.k; }
 function host(o) {
-  leaveQuiet(); ses = new Host(o, update); awake(true); update();
+  leaveQuiet(); ses = new Host(o, update); ses.onemote = bubble; awake(true); update();
 }
 function guest(o) {
   leaveQuiet(); awake(true); if (!o.direct) store('guest', { code: o.code, gid: o.gid });
@@ -93,6 +102,7 @@ function guest(o) {
     ses.close = () => {}; clearInterval(ses.timer); ses.room?.close(); ses.direct?.close(); ses = null; store('guest', null); home();
     show(`<h2>Nie jesteś w grze</h2><p>${{ full: 'W tej grze nie ma już wolnych miejsc.', started: 'Ta gra już trwa. Poproś o nową.', kick: 'Gospodarz usunął Cię z gry.', closed: 'Gospodarz zakończył grę.', ver: 'Macie różne wersje gry. Zamknijcie ją i otwórzcie ponownie przy włączonym internecie na obu telefonach.' }[why] || 'Tej gry już nie ma.'}</p><button class="btn main" data-a="hide">Zamknij</button>`);
   });
+  ses.onemote = bubble;
   setTimeout(() => { const w = $('#wait'); if (w && ses && !V) w.textContent = 'Nadal nie widać gry. Sprawdź kod, internet na obu telefonach i czy gospodarz ma otwartą poczekalnię.'; }, 12000);
 }
 function update() {
@@ -105,35 +115,60 @@ function update() {
   render(); overlay();
 }
 function newTurn(was) {
-  const v = V, seen = U && U.seat === v.seat ? new Set(U.order) : null;
-  let order = U && U.seat === v.seat && seen.size && v.hand.some(x => seen.has(x)) ? U.order.filter(x => v.hand.includes(x)) : [];
-  const fresh = v.hand.filter(x => !order.includes(x)); order.push(...fresh);
+  const v = V, had = U && U.seat === v.seat && U.round === v.round;
   if (drag) { drag.end(); drag = null; }
-  U = { tn: v.tn, seat: v.seat, D: v.table.map(s => s.slice()), hist: [], sel: new Set(), order, fresh: new Set(order.length > fresh.length ? fresh : []), snap: null, sent: false, manual: U?.seat === v.seat && U.manual };
-  if (!U.manual) sort(pref.sort);
+  const seen = had ? new Set(U.hand) : null, fresh = seen ? v.hand.filter(x => !seen.has(x)) : [];
+  U = { tn: v.tn, seat: v.seat, round: v.round, hand: v.hand, D: onGrid(v.table, v.pos), lv: v.lv || 0, hist: [], sel: new Set(), fresh: new Set(fresh), snap: null, sent: false, closed: false };
+  if (!was || was.phase !== 'play') lockLand(true);
   if (v.pass && v.phase === 'play' && (!was || was.seat !== v.seat || was.phase !== 'play')) { U.curtain = true; ses.hold = true; }
   if (mine() && !U.curtain) { beep(660, 880); navigator.vibrate?.(60); }
   if (v.phase === 'end') { v.result.winners.includes(v.seat) ? beep(523, 659, 784, 1046) : beep(440, 370); }
 }
 const mine = () => V && V.phase === 'play' && V.turn === V.seat && !V.paused && !V.lost;
-const rack = () => { const on = new Set(U.D.flat()); return U.order.filter(x => V.hand.includes(x) && !on.has(x)); };
-const own = id => V.hand.includes(id);
-const state = () => E.check(V.table, V.hand, V.players[V.seat].melded, U.D, V.cfg.meld);
-function sort(mode) {
-  const j = x => E.isJ(x) ? 1000 + x : 0;
-  U.order.sort((a, b) => mode === 'run' ? (j(a) || a) - (j(b) || b) : (j(a) || E.num(a) * 10 + E.col(a)) - (j(b) || E.num(b) * 10 + E.col(b)));
+const own = id => V.hand.includes(id), tbl = D => D.map(s => s.t), psn = D => D.map(s => [s.r, s.c]);
+const state = () => E.check(V.table, V.hand, V.players[V.seat].melded, tbl(U.D), V.cfg.meld);
+
+// Ręka to rzędy miejsc jak na prawdziwej podstawce: płytka leży tam, gdzie ją położysz, także z przerwą.
+let racks = load('racks', {});
+const rackKey = () => `${V.id}:${V.seat}`;
+const order = mode => { const j = x => E.isJ(x) ? 1000 + x : 0; return V.hand.slice().sort((a, b) => mode === 'run' ? (j(a) || a) - (j(b) || b) : (j(a) || E.num(a) * 10 + E.col(a)) - (j(b) || E.num(b) * 10 + E.col(b))); };
+function fill(list, rows) { const cols = Math.max(rows === 2 ? 10 : 7, Math.ceil((list.length + 4) / rows)), a = Array(rows * cols).fill(null); list.forEach((x, i) => a[i] = x); return { rows, cols, a }; }
+function rack() {
+  const k = rackKey(), n = V.hand.length, rows = !land || (n > 18 && stage.classList.contains('tiny')) ? 3 : 2; let R = racks[k];
+  if (!R) R = fill(order('run'), rows);
+  else if (R.rows !== rows) R = fill([...R.a.filter(x => own(x)), ...V.hand.filter(x => !R.a.includes(x))], rows);
+  R.a = R.a.map(x => x !== null && own(x) ? x : null);
+  const miss = V.hand.filter(x => !R.a.includes(x));
+  while (R.a.filter(x => x === null).length < miss.length + 1) {          // za ciasno: dokładamy kolumnę
+    const a = []; for (let r = 0; r < rows; r++) a.push(...R.a.slice(r * R.cols, (r + 1) * R.cols), null); R.cols++; R.a = a;
+  }
+  for (const x of miss) { let i = R.a.length; while (i && R.a[i - 1] === null) i--; if (i >= R.a.length) i = R.a.indexOf(null); R.a[i] = x; }
+  if (!racks[k] || miss.length || racks[k] !== R) keep(R); return R;
+}
+function keep(R) { const k = rackKey(), g = V.id + ':'; racks = Object.fromEntries(Object.entries(racks).filter(([x]) => x.startsWith(g))); racks[k] = R; store('racks', racks); }
+function shelve(ids, at) {                                // kładzie płytki od miejsca at, zajęte rozsuwa na boki
+  const R = rack(), a = R.a.map(x => ids.includes(x) ? null : x);
+  ids.forEach((id, i) => {
+    const k = Math.min(at + i, a.length - 1);
+    if (a[k] !== null) { let e = a.indexOf(null, k); if (e >= 0) { for (; e > k; e--) a[e] = a[e - 1]; } else { e = a.lastIndexOf(null, k); for (; e < k; e++) a[e] = a[e + 1]; } }
+    a[k] = id;
+  });
+  keep({ ...R, a });
 }
 
 // --- stół ---
 function render() {
-  const v = V, my = mine(), D = my || U.hist.length ? U.D : v.draft || v.table, st = my ? state() : null, base = new Set(v.table.flat());
-  const lastIds = new Set(v.last?.type === 'play' ? v.last.ids : []), hand = rack(), melded = v.players[v.seat].melded;
-  const scroll = $('.table')?.scrollTop || 0;
-  app.innerHTML = `<div class="game"><div class="players">${v.players.map((p, i) => `<div class="pl ${i === v.turn && v.phase === 'play' ? 'on' : ''} ${p.off ? 'off' : ''}">${AV[p.av]}<div><span class="nm">${esc(p.name)}</span><small>${p.off ? 'brak sieci' : tiles(i === v.seat ? hand.length : p.n)}</small></div></div>`).join('')}<div class="pool" aria-label="W puli ${v.pool}">${v.pool}<small>w puli</small></div><button class="menu" data-a="menu" aria-label="Menu">☰</button></div>
-  <div class="table">${D.length || my ? '' : `<div class="empty">${cat()}<p>Stół jest pusty. Czekamy na pierwszy ruch.</p></div>`}${D.map((s, i) => { const a = E.arrange(s); return `<div class="set ${a.ok ? '' : 'bad'}" data-set="${i}">${a.order.map((x, k) => tile(x, { val: a.kind && s.length > 1 ? a.vals[k] : 0, c: a.cols[k], k: (U.sel.has(x) ? 'sel ' : '') + (!base.has(x) ? 'mine' : lastIds.has(x) && !U.hist.length ? 'new' : '') })).join('')}</div>`; }).join('')}${my ? `<button class="drop" data-a="newset">${U.sel.size ? 'Połóż tu nowy układ' : D.length ? 'Nowy układ' : 'Wybierz płytki i połóż je tutaj'}</button>` : ''}</div>
-  <div class="info"><p>${status(st, hand)}</p><span class="sec" id="sec"></span></div><div class="rackwrap"><div class="bar"><i id="bar"></i></div><div class="rack">${hand.map(x => tile(x, { k: (U.sel.has(x) ? 'sel ' : '') + (U.fresh.has(x) ? 'new' : '') })).join('')}</div></div>
-  <div class="acts"><button class="btn" data-a="sort">${pref.sort === 'run' ? 'Układaj 7 7 7' : 'Układaj 7 8 9'}</button>${my && U.hist.length ? '<button class="btn" data-a="undo">Cofnij</button>' : ''}<button class="btn main" data-a="end" ${my && !U.sent ? '' : 'disabled'}>${!my ? 'Zaczekaj' : st.played.length || U.hist.length ? 'Zatwierdź' : v.pool ? 'Dobierz płytkę' : 'Pasuj'}</button></div></div>`;
-  fit(); $('.table').scrollTop = scroll; clock();
+  const v = V, my = mine(), changed = U.hist.length > 0, src = my || changed ? { D: U.D, lv: U.lv } : v.draft ? { D: onGrid(v.draft.table, v.draft.pos), lv: v.draft.lv } : { D: onGrid(v.table, v.pos), lv: v.lv || 0 };
+  const D = src.D, st = my ? state() : null, base = new Set(v.table.flat()), on = new Set(tbl(U.D).flat());
+  const lastIds = new Set(v.last?.type === 'play' ? v.last.ids : []), old = $('.table'), sc = old && [old.scrollLeft, old.scrollTop];
+  if (!$('.game')) { app.innerHTML = '<div class="game"></div>'; orient(); }
+  const R = rack(), left = v.hand.filter(x => !on.has(x)).length, [C, Rw] = LEVELS[src.lv];
+  app.innerHTML = `<div class="game"><div class="players n${v.players.length}">${v.players.map((p, i) => `<div class="pl ${i === v.turn && v.phase === 'play' ? 'on' : ''} ${p.off ? 'off' : ''}" aria-label="${esc(p.name)}: ${tiles(p.n)}">${AV[p.av]}<span class="nm">${esc(p.name)}</span><b>${p.off ? '–' : i === v.seat ? left : p.n}</b></div>`).join('')}</div>
+  <div class="table">${D.length ? '' : `<p class="empty">${my ? 'Przeciągnij płytki z ręki w dowolne miejsce stołu' : 'Stół jest pusty. Czekamy na pierwszy ruch.'}</p>`}<div class="board" data-c="${C}" data-r="${Rw}" style="--cc:${C};--rr:${Rw}">${D.map((s, i) => { const a = E.arrange(s.t); return `<div class="set ${a.ok ? '' : 'bad'}" data-set="${i}" style="--x:${s.c};--y:${s.r}">${a.order.map((x, k) => tile(x, { val: a.kind && s.t.length > 1 ? a.vals[k] : 0, c: a.cols[k], k: (U.sel.has(x) ? 'sel ' : '') + (!base.has(x) ? 'mine' : lastIds.has(x) && !changed ? 'new' : '') })).join('')}</div>`; }).join('')}<div class="spot" hidden></div></div></div>
+  <div class="info"><div class="bar"><i id="bar"></i></div><p>${status(st, left)}</p><span class="pool">Pula ${v.pool}</span><span class="sec" id="sec"></span></div>
+  <div class="rackwrap"><div class="rack" style="--cols:${R.cols};--rows:${R.rows}">${R.a.map((x, i) => `<div class="slot" data-slot="${i}">${x === null || on.has(x) ? '' : tile(x, { k: (U.sel.has(x) ? 'sel ' : '') + (U.fresh.has(x) ? 'new' : '') })}</div>`).join('')}</div></div>
+  <div class="acts"><button class="btn" data-a="sort" data-m="run" aria-label="Ułóż rękę w ciągi">789</button><button class="btn" data-a="sort" data-m="group" aria-label="Ułóż rękę w grupy">777</button><button class="btn" data-a="undo" aria-label="Cofnij" ${my && changed ? '' : 'disabled'}>↶</button><button class="btn" data-a="menu" aria-label="Menu">☰</button>${v.pass ? '' : '<button class="btn emo" data-a="emotes" aria-label="Wyślij reakcję">' + face(v.players[v.seat].av, 'smiech') + '</button>'}<button class="btn main" data-a="end" ${my && !U.sent ? '' : 'disabled'}>${!my ? 'Zaczekaj' : st.played.length || (st.err && st.err !== 'none') ? 'Zatwierdź' : v.pool ? 'Dobierz' : 'Pasuj'}</button></div></div>`;
+  fit(); if (sc) $('.table').scrollTo(...sc); clock();
 }
 function status(st, hand) {
   const v = V, p = v.players[v.turn], L = v.last, name = esc(p?.name);
@@ -146,18 +181,19 @@ function status(st, hand) {
   if (st.err === 'foreign') return 'Najpierw wyłóż własne układy za 30 punktów. Cudze ruszysz w następnym ruchu.';
   if (st.err === 'bad') return v.players[v.seat].melded ? 'Popraw układy w czerwonej ramce.' : `Wyłożone ${st.sum} z ${v.cfg.meld} punktów. Popraw czerwone układy.`;
   if (st.err === 'meld') return `Wyłożone ${st.sum} z ${v.cfg.meld} punktów.`;
-  if (st.err === 'none' && U.hist.length) return 'Dołóż choć jedną płytkę z ręki albo cofnij zmiany.';
-  if (st.ok) return hand.length ? 'Układ jest poprawny.' : 'Ostatnia płytka na stole. Zatwierdź i wygrywasz!';
+  if (st.err === 'none' && U.hist.length) return 'Dołóż płytkę z ręki albo dobierz z puli.';
+  if (st.ok) return hand ? 'Układ jest poprawny.' : 'Ostatnia płytka na stole. Zatwierdź i wygrywasz!';
   const o = L && v.players[L.seat];
   const what = L && L.seat !== v.seat ? (L.type === 'play' ? `${esc(o.name)} wykłada ${tiles(L.ids.length).replace('płytka', 'płytkę')}. ` : L.type === 'draw' ? `${esc(o.name)} dobiera. ` : `${esc(o.name)} pasuje. `) : '';
   return what + (v.players[v.seat].melded ? 'Twój ruch.' : `Twój ruch. Na start potrzebujesz ${v.cfg.meld} punktów.`);
 }
 function fit() {
-  const t = $('.table'), r = $('.rack'); if (!t) return;
-  const land = innerWidth > innerHeight && innerHeight <= 520;
-  for (let s = land ? 38 : 48; s >= 24; s -= 2) { r.style.setProperty('--r', s + 'px'); if (r.scrollHeight <= r.clientHeight + 1 && r.clientHeight <= innerHeight * (land ? .37 : .3)) break; }
-  for (let s = land ? 36 : 42; s >= 25; s--) { t.style.setProperty('--tt', s + 'px'); if (t.scrollHeight <= t.clientHeight + 1) break; }
+  const t = $('.table'), r = $('.rackwrap'), b = $('.board'), k = $('.rack'); if (!t) return;
+  const cs = getComputedStyle(r), w = r.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), cols = +k.style.getPropertyValue('--cols');
+  k.style.setProperty('--r', Math.max(18, Math.min(land ? 38 : 48, Math.floor(w / cols * 10) / 10 - 3)) + 'px');
+  const C = +b.dataset.c, R = +b.dataset.r, s = Math.min((t.clientWidth - 8) / C, (t.clientHeight - 6) / (R * RATIO)); b.style.setProperty('--tt', (land ? s : Math.max(s, 31)) + 'px');
 }
+const RATIO = 1.36;                                       // wysokość pola do szerokości
 function overlay() {
   const v = V, m = modal.dataset.k;
   if (v.phase === 'end' && !U.closed) { if (m !== 'end' + v.v + v.lost) { results(); modal.dataset.k = 'end' + v.v + v.lost; } return; }
@@ -170,7 +206,20 @@ function results() {
   const w = fin && v.cfg.rounds > 1 ? v.players.map((p, i) => p.score === top ? i : -1).filter(i => i >= 0) : r.winners, names = w.map(i => esc(v.players[i].name)).join(' i ');
   show(`<div class="pet">${AV[v.players[w[0]].av]}</div><h2 style="text-align:center">${w.length > 1 ? 'Wygrywają' : 'Wygrywa'} ${names}</h2><p style="text-align:center">${r.blocked ? 'Pula się skończyła i nikt nie miał ruchu, więc liczą się punkty na ręce.' : 'Ostatnia płytka wyłożona.'} ${v.cfg.rounds > 1 ? `Runda ${v.round} z ${v.cfg.rounds}.` : ''}</p>
   <table class="score"><tr><th>Gracz</th><th>Na ręce</th><th>Runda</th><th>Razem</th></tr>${v.players.map((p, i) => `<tr><td>${esc(p.name)}</td><td>${r.left[i]}</td><td>${r.delta[i] > 0 ? '+' : ''}${r.delta[i]}</td><td>${p.score}</td></tr>`).join('')}</table>
-  ${v.host ? `<button class="btn main" data-a="start">${fin ? 'Zagraj jeszcze raz' : 'Następna runda'}</button>` : `<p class="dim" style="text-align:center">${v.lost ? 'Brak połączenia z gospodarzem.' : 'Gospodarz zaczyna kolejną grę.'}</p>`}<button class="btn link" data-a="peek">Zobacz stół</button><button class="btn link" data-a="leave">Zakończ</button>`);
+  ${v.host ? `<button class="btn main" data-a="start">${fin ? 'Zagraj jeszcze raz' : 'Następna runda'}</button>` : `<p class="dim" style="text-align:center">${v.lost ? 'Brak połączenia z gospodarzem.' : 'Gospodarz zaczyna kolejną grę.'}</p>`}${v.players.some(p => p.kind === 'net') ? '<button class="btn" data-a="emotes">Wyślij reakcję</button>' : ''}<button class="btn link" data-a="peek">Zobacz stół</button><button class="btn link" data-a="leave">Zakończ</button>`);
+}
+
+// --- reakcje ---
+function emotes() {
+  const av = V.players[V.seat].av;
+  show(`<div class="faces">${MOODS.map(([m, l], i) => `<button data-a="emote" data-k="${i}" aria-label="${l}">${face(av, m)}</button>`).join('')}</div><div class="says">${lines(av).map((l, i) => `<button class="btn" data-a="emote" data-k="${i + 10}">${l}</button>`).join('')}</div><button class="btn link" data-a="emoteoff">Zamknij</button>`, 'emotes'); modal.dataset.k = 'emo';
+}
+function bubble(seat, k) {
+  const p = V?.players[seat], t = $('.table'); if (!p || !t) return; const line = k >= 10 ? lines(p.av)[k - 10] : null, mood = MOODS[k]?.[0]; if (!line && !mood) return;
+  $(`.bubble[data-seat="${seat}"]`)?.remove(); const e = document.createElement('div'), q = srect(t); e.className = 'bubble' + (line ? '' : ' face'); e.dataset.seat = seat; e.setAttribute('role', 'status');
+  e.innerHTML = line ? `${face(p.av, '')}<span>${line}</span>` : `${face(p.av, mood)}<span>${esc(p.name)}</span>`;
+  const w = q.w / V.players.length; e.style.left = q.x + 8 + seat * w + 'px'; e.style.top = q.y + q.h - 8 + 'px'; e.style.maxWidth = w - 12 + 'px';
+  stage.append(e); if (seat !== V.seat) beep(740, 620); setTimeout(() => e.remove(), 3200);
 }
 
 // --- czas ---
@@ -183,71 +232,92 @@ function clock() {
   if (mine() && !U.curtain && n !== lastS && n <= 5 && n > 0) beep(500); lastS = n;
   if (ms <= 0 && mine() && !U.sent && !U.curtain) {          // koniec czasu: liczy się ostatni poprawny układ
     if (drag) { drag.end(); drag = null; }
-    const t = U.snap; U.sent = true; if (t) toast('Czas minął. Zapisałem Twój ostatni poprawny układ.'); ses.act(V.tn, t ? { table: t, late: true } : { late: true });
+    const t = U.snap; U.sent = true; if (t) toast('Czas minął. Zapisałem Twój ostatni poprawny układ.'); ses.act(V.tn, t ? { table: tbl(t.D), pos: psn(t.D), lv: t.lv, late: true } : { late: true });
   }
 }
 setInterval(clock, 250);
 
 // --- ruchy ---
-function edit(fn) {
-  if (!mine() || U.sent) return; const before = U.D.map(s => s.slice()); fn(); U.D = U.D.filter(s => s.length);
-  if (JSON.stringify(before) === JSON.stringify(U.D)) { U.sel.clear(); return render(); }
-  U.hist.push(before); U.sel.clear(); after();
+const copy = D => D.map(s => ({ ...s, t: s.t.slice() }));
+function commit(b) {
+  if (!mine() || U.sent) return; U.hist.push({ D: copy(U.D), lv: U.lv }); U.D = b.sets; U.lv = b.lv; U.sel.clear(); after();
 }
-function after() { if (state().ok) U.snap = U.D.map(s => s.slice()); beep(320); ses.draft(V.tn, U.D, V.seat); render(); }
-function put(ids, to) {                                   // to: numer układu, 'new' albo 'rack'
-  if (!mine()) return;
-  if (to === 'rack' && ids.some(x => !own(x))) { toast('Płytki ze stołu nie wracają do ręki.'); return render(); }
-  edit(() => {
-    const src = U.D.map(s => s.filter(x => !ids.includes(x))), touched = U.D.map((s, i) => src[i].length !== s.length);
-    if (typeof to === 'number') { src[to].push(...ids); touched[to] = true; } else if (to === 'new') { src.push(ids.slice()); touched.push(true); }
-    U.D = src.flatMap((s, i) => !s.length ? [] : touched[i] ? E.tidy(s) : [s]);
-  });
+function after() { if (state().ok) U.snap = { D: copy(U.D), lv: U.lv }; beep(320); ses.draft(V.tn, tbl(U.D), V.seat, psn(U.D), U.lv); render(); }
+function put(ids, to) {                                   // to: { set: numer } albo { at: [rząd, kolumna] }
+  if (!mine() || U.sent) return;
+  const rest = U.D.map(s => s.t.filter(x => !ids.includes(x)));
+  if (to.at) {                                            // położone tuż obok pasującego układu dołącza do niego
+    const [r, c] = to.at, i = U.D.findIndex((s, k) => s.r === r && rest[k].length === s.t.length && (c === s.c + s.t.length || c + ids.length === s.c) && E.arrange([...s.t, ...ids]).kind);
+    if (i >= 0) to = { set: i };
+  }
+  const next = []; let fresh = -1;
+  U.D.forEach((s, i) => { const t = to.set === i ? [...rest[i], ...ids] : rest[i]; if (t.length) next.push(...(t.length === s.t.length && to.set !== i ? [t] : E.tidy(t))); });
+  if (to.at) fresh = next.push(ids.slice()) - 1;
+  const b = carry(U.D, next, U.lv, fresh, to.at);
+  if (JSON.stringify(b.sets) === JSON.stringify(U.D)) { U.sel.clear(); return render(); }
+  commit(b);
+}
+function toRack(ids, at) {
+  if (ids.some(x => !own(x))) { toast('Płytki ze stołu nie wracają do ręki.'); return render(); }
+  if (at !== null) shelve(ids, at);
+  if (!ids.some(x => U.D.some(s => s.t.includes(x)))) { U.sel.clear(); return render(); }
+  commit(carry(U.D, U.D.flatMap(s => { const t = s.t.filter(x => !ids.includes(x)); return !t.length ? [] : t.length === s.t.length ? [t] : E.tidy(t); }), U.lv));
 }
 function tap(id) {
-  if (!mine()) { if (V.phase === 'play' && !own(id)) return; U.sel.has(id) ? U.sel.delete(id) : U.sel.add(id); return render(); }
-  const inSet = U.D.findIndex(s => s.includes(id)), sel = [...U.sel];
-  if (inSet >= 0 && sel.length && !U.D[inSet].some(x => U.sel.has(x))) return put(sel, inSet);
+  const inSet = U.D.findIndex(s => s.t.includes(id)), sel = [...U.sel];
+  if (!mine() && !own(id)) return;
+  if (mine() && inSet >= 0 && sel.length && !U.D[inSet].t.some(x => U.sel.has(x))) return put(sel, { set: inSet });
   U.sel.has(id) ? U.sel.delete(id) : U.sel.add(id); render();
+}
+function cellAt(x, y) {                                   // pole stołu pod punktem
+  const b = $('.board'), q = srect(b), C = +b.dataset.c, R = +b.dataset.r, w = q.w / C, h = q.h / R;
+  return { r: Math.max(0, Math.min(R - 1, Math.floor((y - q.y) / h))), c: Math.max(0, Math.min(C - 1, Math.floor((x - q.x) / w))), C };
 }
 app.addEventListener('pointerdown', e => {
   const el = e.target.closest('.game .tile'); if (!el || drag || !e.isPrimary || U?.sent) return;
-  const id = +el.dataset.id, x0 = e.clientX, y0 = e.clientY; let g = null, ids = null, tgt = null;
+  const id = +el.dataset.id, touch = e.pointerType !== 'mouse', [x0, y0] = toStage(e.clientX, e.clientY), onTable = !!el.closest('.table');
+  let g = null, ids = null, tgt = null, grab = 0, cell = 0, long = false;
   try { el.releasePointerCapture(e.pointerId); } catch {}
-  const can = mine() || (V.phase === 'play' && el.closest('.rack'));
-  const hit = (x, y) => { const h = document.elementFromPoint(x, y); return h?.closest('.set') || h?.closest('.rack') || (h?.closest('.table') ? $('.drop') : null); };
-  const mv = ev => {
-    if (ev.pointerId !== e.pointerId || !can) return;
-    if (!g) {
-      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
-      ids = U.sel.has(id) ? [...U.sel] : [id]; g = document.createElement('div'); g.className = 'ghost'; g.style.setProperty('--t', Math.max(44, el.offsetWidth) + 'px');
-      ids.forEach(i => { const s = $(`.tile[data-id="${i}"]`); g.append(Object.assign(s.cloneNode(true), { className: s.className.replace('sel', '') })); s.classList.add('lift'); }); document.body.append(g);
+  const can = mine() || (V.phase === 'play' && !onTable);
+  const hold = onTable && mine() ? setTimeout(() => { long = true; U.sel = new Set(U.D.find(s => s.t.includes(id))?.t); U.sel.forEach(i => $(`.tile[data-id="${i}"]`)?.classList.add('sel')); navigator.vibrate?.(25); }, 380) : 0;
+  const mark = q => { const s = $('.spot'); document.querySelectorAll('.over').forEach(z => z.classList.remove('over')); if (s) s.hidden = true; q?.(); };
+  const aim = (x, y) => {                                 // co jest pod środkiem trzymanej płytki
+    const h = document.elementFromPoint(...toView(x, y)), set = h?.closest('.set'), wrap = srect($('.rackwrap'));
+    if (set && !U.D[+set.dataset.set]?.t.every(i => ids.includes(i))) { tgt = { set: +set.dataset.set }; return mark(() => set.classList.add('over')); }
+    if (y >= wrap.y && x >= wrap.x - 10 && x <= wrap.x + wrap.w + 10) {
+      let best = null, bd = Infinity; document.querySelectorAll('.slot').forEach(s => { const q = srect(s), d = (q.x + q.w / 2 - x) ** 2 + (q.y + q.h / 2 - y) ** 2; if (d < bd) { bd = d; best = s; } });
+      tgt = { slot: Math.max(0, +best.dataset.slot - grab) }; return mark(() => best.classList.add('over'));
     }
-    g.style.transform = `translate(${ev.clientX - g.offsetWidth / 2}px,${ev.clientY - g.offsetHeight * (ev.pointerType === 'mouse' ? .5 : 1.05)}px)`;
-    const t = hit(ev.clientX, ev.clientY - (ev.pointerType === 'mouse' ? 0 : g.offsetHeight * .5)); if (t !== tgt) { tgt?.classList.remove('over'); tgt = t; tgt?.classList.add('over'); }
+    if (mine() && h?.closest('.table')) {
+      const q = cellAt(x, y), c = Math.max(0, Math.min(q.C - ids.length, q.c - grab)); tgt = { at: [q.r, c] };
+      return mark(() => { const s = $('.spot'); s.hidden = false; s.style.cssText = `--x:${c};--y:${q.r};--n:${ids.length}`; });
+    }
+    tgt = null; mark();
   };
-  const end = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); g?.remove(); };
-  const done = () => { end(); drag = null; if (stale) { stale = false; update(); } };
+  const mv = ev => {
+    if (ev.pointerId !== e.pointerId || !can) return; const [x, y] = toStage(ev.clientX, ev.clientY);
+    if (!g) {
+      if (Math.hypot(x - x0, y - y0) < 8) return; clearTimeout(hold);
+      ids = U.sel.has(id) ? [...document.querySelectorAll('.game .tile.sel')].map(t => +t.dataset.id) : [id]; if (!ids.includes(id)) ids = [id]; grab = ids.indexOf(id);
+      g = document.createElement('div'); g.className = 'ghost'; cell = Math.max(38, srect(el).w); g.style.setProperty('--t', cell + 'px');
+      ids.forEach(i => { const s = $(`.game .tile[data-id="${i}"]`); g.append(Object.assign(s.cloneNode(true), { className: s.className.replace('sel', '') })); s.classList.add('lift'); }); stage.append(g);
+    }
+    const cy = y - (touch ? cell * .95 : 0); g.style.transform = `translate(${x - (grab + .5) * (cell + 2)}px,${cy - cell * .65}px)`; aim(x, cy);
+  };
+  const end = () => { clearTimeout(hold); mark(); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); g?.remove(); };
+  const done = () => { end(); drag = null; if (stale) { stale = false; const tn = U.tn; update(); return tn === U.tn; } return true; };
   const cancel = ev => { if (ev.pointerId !== e.pointerId) return; done(); render(); };
   const up = ev => {
-    if (ev.pointerId !== e.pointerId) return; const t = tgt, was = g; done();
-    if (!was) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 12) tap(id); return; }
-    if (!t) return render();
-    if (t.matches('.rack')) {
-      const lift = was.offsetHeight, over = [...document.querySelectorAll('.rack .tile')].map(x => [x, x.getBoundingClientRect()]).find(([, r]) => ev.clientX < r.right && ev.clientX > r.left - 6 && ev.clientY - (ev.pointerType === 'mouse' ? 0 : lift * .5) < r.bottom && ev.clientY > r.top)?.[0];
-      const at = over ? +over.dataset.id : null;
-      if (ids.every(own)) { if (!ids.includes(at)) { U.order = U.order.filter(x => !ids.includes(x)); const k = at === null ? U.order.length : U.order.indexOf(at); U.order.splice(k, 0, ...ids); U.manual = true; } }
-      if (ids.some(x => U.D.some(s => s.includes(x)))) return put(ids, 'rack');
-      U.sel.clear(); return render();
-    }
-    put(ids, t.matches('.set') ? +t.dataset.set : 'new');
+    if (ev.pointerId !== e.pointerId) return; const t = tgt, was = g; if (!done()) return;
+    if (!was) { if (long) render(); else if (Math.hypot(...toStage(ev.clientX, ev.clientY).map((q, i) => q - [x0, y0][i])) < 12) tap(id); return; }
+    if (!t) return render(); t.slot !== undefined ? toRack(ids, t.slot) : put(ids, t);
   };
   drag = { end }; addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
 });
 function endTurn() {
   if (!mine() || U.sent) return; const s = state();
-  if (!s.ok && (s.played.length || U.hist.length)) return toast({ bad: 'Każdy układ musi mieć co najmniej 3 pasujące płytki.', meld: `Pierwsze wyłożenie to co najmniej ${V.cfg.meld} punktów. Masz ${s.sum}.`, foreign: 'Przed pierwszym wyłożeniem nie ruszaj cudzych układów.', none: 'Dołóż płytkę z ręki albo cofnij zmiany.' }[s.err] || 'Ten układ nie przejdzie. Cofnij zmiany.', 3400);
-  U.sent = true; const r = ses.act(V.tn, s.ok ? { table: U.D } : {}); if (!r.ok && U) { U.sent = false; toast('Tego ruchu nie można wykonać.'); } else if (U.sent) render();
+  if (s.err && s.err !== 'none') return toast({ bad: 'Każdy układ musi mieć co najmniej 3 pasujące płytki.', meld: `Pierwsze wyłożenie to co najmniej ${V.cfg.meld} punktów. Masz ${s.sum}.`, foreign: 'Przed pierwszym wyłożeniem nie ruszaj cudzych układów.' }[s.err] || 'Ten układ nie przejdzie. Cofnij zmiany.', 3400);
+  U.sent = true; const r = ses.act(V.tn, { ...(s.ok ? { table: tbl(U.D) } : {}), pos: psn(U.D), lv: U.lv }); if (!r.ok && U) { U.sent = false; toast('Tego ruchu nie można wykonać.'); } else if (U.sent) render();
 }
 
 // --- kody QR ---
@@ -297,7 +367,7 @@ const help = () => page(`<div class="rules"><p>Wygrywa ten, kto pierwszy wyłoż
 <h2>Twój ruch</h2><p>Dołóż co najmniej jedną płytkę albo dobierz jedną z puli. Układy na stole możesz dowolnie dzielić i łączyć, byle na koniec każdy był poprawny. Płytki ze stołu nie wracają do ręki.</p>
 <h2>Jokery</h2>${ex([E.HUSKY, E.CAT])}<p>Husky i kot zastępują dowolną płytkę. Możesz zabrać jokera ze stołu, jeśli układ bez niego nadal jest poprawny, ale musisz go użyć w tym samym ruchu.</p>
 <h2>Koniec i punkty</h2><p>Przegrani tracą sumę liczb ze swoich płytek, joker na ręce to 30. Zwycięzca dostaje tę sumę. Gdy pula się skończy i wszyscy spasują, wygrywa najniższa suma na ręce.</p>
-<h2>Sterowanie</h2><p>Przeciągaj płytki albo stuknij kilka, a potem stuknij układ lub puste pole na stole. Ciąg sam się posortuje i podzieli, gdy dołożysz do środka drugą taką samą liczbę.</p>
+<h2>Sterowanie</h2><p>Przeciągnij płytkę w dowolne miejsce stołu albo ręki. Możesz też stuknąć kilka płytek, a potem miejsce, gdzie mają trafić. Przytrzymaj płytkę na stole, żeby złapać cały układ i go przesunąć. Ciąg sam się posortuje i podzieli, gdy dołożysz do środka drugą taką samą liczbę.</p>
 <p>Znak pod liczbą odpowiada kolorowi: łapa to czarny, serce czerwony, kość niebieski, ryba pomarańczowy.</p>
 <p>Gdy skończy się czas, zapisuje się Twój ostatni poprawny układ. Gdy ktoś straci sieć, zegar staje.</p></div>`, ['home', 'Zasady']);
 let prompt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
@@ -310,7 +380,7 @@ async function offline() { const e = $('#off'), ok = 'caches' in window && (awai
 const url = () => `${location.origin}${location.pathname}#${V.code}`;
 function menu() {
   const v = V, net = v.players.some(p => p.kind === 'net');
-  show(`<h2>Menu</h2>${v.host && v.phase === 'play' ? '<button class="btn" data-a="pause">Wstrzymaj grę</button>' : ''}${v.host && net ? '<button class="btn" data-a="pair">Połącz telefon ponownie</button>' : ''}${ses.direct ? '<button class="btn" data-a="scanjoin">Połącz ponownie kodem QR</button>' : ''}<button class="btn" data-a="sound">Dźwięk: ${pref.sound ? 'włączony' : 'wyłączony'}</button>${document.fullscreenEnabled && !standalone() ? `<button class="btn" data-a="full">${document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}</button>` : ''}<button class="btn" data-a="leaveask">Wyjdź z gry</button><button class="btn main" data-a="hide">Graj dalej</button>`); modal.dataset.k = 'menu';
+  show(`<h2>Menu</h2>${v.host && v.phase === 'play' ? '<button class="btn" data-a="pause">Wstrzymaj grę</button>' : ''}${v.host && net ? '<button class="btn" data-a="pair">Połącz telefon ponownie</button>' : ''}${ses.direct ? '<button class="btn" data-a="scanjoin">Połącz ponownie kodem QR</button>' : ''}<button class="btn" data-a="view">Widok: ${pref.view === 'free' ? 'obraca się z telefonem' : 'zawsze poziomy'}</button><button class="btn" data-a="sound">Dźwięk: ${pref.sound ? 'włączony' : 'wyłączony'}</button>${document.fullscreenEnabled && !standalone() ? `<button class="btn" data-a="full">${document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}</button>` : ''}<button class="btn" data-a="leaveask">Wyjdź z gry</button><button class="btn main" data-a="hide">Graj dalej</button>`); modal.dataset.k = 'menu';
 }
 
 const A = {
@@ -322,8 +392,10 @@ const A = {
   share() { const d = { title: 'Husky i Kicia', text: `Zagraj ze mną! Kod gry: ${V.code}`, url: url() }; navigator.share ? navigator.share(d).catch(() => {}) : navigator.clipboard.writeText(d.url).then(() => toast('Link skopiowany.'), () => toast(d.url, 6000)); },
   roomqr() { show(`<div id="qrstep" class="stack"><h2>Zeskanuj aparatem drugiego telefonu</h2>${qr(url())}<button class="btn main" data-a="stoppair">Zamknij</button></div>`); },
   paste() { const t = $('#ptxt').value.trim(); if (!onText?.(t)) toast('To nie jest właściwy kod.'); },
-  newset() { if (U.sel.size) put([...U.sel], 'new'); }, end: endTurn, undo() { if (U.hist.length) { U.D = U.hist.pop(); U.snap = null; U.sel.clear(); after(); } },
-  sort() { pref.sort = pref.sort === 'run' ? 'group' : 'run'; store('pref', pref); U.manual = false; sort(pref.sort); render(); },
+  end: endTurn, undo() { if (U.hist.length) { const h = U.hist.pop(); U.D = h.D; U.lv = h.lv; U.snap = null; U.sel.clear(); after(); } },
+  sort(e) { const R = rack(); keep(fill(order(e.dataset.m), R.rows)); U.sel.clear(); render(); },
+  emotes, emote(e) { ses.emote(+e.dataset.k); A.emoteoff(); }, emoteoff() { hide(); delete modal.dataset.k; overlay(); },
+  view() { pref.view = pref.view === 'free' ? 'land' : 'free'; store('pref', pref); lockLand(pref.view !== 'free'); hide(); render(); },
   curtain() { U.curtain = false; ses.hold = false; app.style.filter = ''; hide(); delete modal.dataset.k; render(); },
   pause() { hide(); ses.pause(true); }, unpause() { hide(); delete modal.dataset.k; ses.pause(false); }, peek() { U.closed = true; hide(); delete modal.dataset.k; toast('Wynik wróci po stuknięciu menu.'); },
   sound() { pref.sound = !pref.sound; store('pref', pref); menu(); }, async doinstall() { prompt?.prompt(); prompt = null; }
@@ -332,15 +404,16 @@ A.menu = () => { if (V.phase === 'end') { U.closed = false; delete modal.dataset
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (b && !b.disabled) return A[b.dataset.a](b);
   if (e.target.closest('.tile')) { if (e.detail === 0 && e.target.closest('.game')) tap(+e.target.closest('.tile').dataset.id); return; }   // klawiatura
-  const s = e.target.closest('.game .set'); if (s && U?.sel.size) return put([...U.sel], +s.dataset.set);
-  if (e.target.closest('.table') && U?.sel.size && mine()) return put([...U.sel], 'new');
-  if (e.target.closest('.rack') && U?.sel.size && mine() && [...U.sel].some(x => U.D.some(s => s.includes(x)))) put([...U.sel], 'rack');
+  if (!U?.sel.size || !e.target.closest('.game')) return; const sel = [...U.sel], s = e.target.closest('.set'), k = e.target.closest('.slot');
+  if (s) return put(sel, { set: +s.dataset.set });
+  if (k) return toRack(sel, +k.dataset.slot);
+  if (e.target.closest('.table') && mine()) { const q = cellAt(...toStage(e.clientX, e.clientY)); put(sel, { at: [q.r, Math.min(q.C - sel.length, q.c)] }); }
 });
 document.addEventListener('contextmenu', e => e.target.closest('.tile') && e.preventDefault());
-addEventListener('resize', () => { if ($('.game')) fit(); });
+addEventListener('resize', () => { if (!$('.game')) return orient(); const was = land; orient(); if (drag) return fit(); was === land || !U ? fit() : render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ses) { awake(true); ses.room?.wake(); ses.hi?.(); } });
 addEventListener('hashchange', start);
 function start() { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) { history.replaceState(null, '', location.pathname); leaveQuiet(); join(c); } else if (!ses) home(); }
 start();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !ses && !$('#f')) location.reload(); }); }
 navigator.storage?.persist?.();

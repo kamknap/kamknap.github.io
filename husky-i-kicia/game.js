@@ -1,11 +1,11 @@
 // Gospodarz trzyma prawdziwy stan gry. Goście dostają tylko swój widok: cudzych płytek nikt nie widzi.
-import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js';
-export const PROTO = 1;
+import * as E from './engine.js'; import { botMove } from './bot.js'; import { Room, rid } from './net.js'; import { carry, join, settle } from './board.js';
+export const PROTO = 2;
 const GONE = 9000, GRACE = 4000;
 
 export function viewOf(g, seat, extra) {
   const end = g.phase === 'end';
-  return { v: g.v, tn: g.tn, phase: g.phase, cfg: g.cfg, table: g.table, turn: g.turn, seat, pool: g.pool.length, round: g.round, result: g.result,
+  return { v: g.v, id: g.id, tn: g.tn, phase: g.phase, cfg: g.cfg, table: g.table, pos: g.pos, lv: g.lv, turn: g.turn, seat, pool: g.pool.length, round: g.round, result: g.result,
     last: g.last && { ...g.last }, hand: seat < 0 ? [] : g.players[seat]?.hand || [],
     players: g.players.map(p => ({ name: p.name, av: p.av, kind: p.kind, n: p.hand.length, melded: p.melded, score: p.score, off: !!p.off, hand: end ? p.hand : undefined })),
     left: g.left ?? null, paused: g.paused || null, ...extra };
@@ -15,6 +15,7 @@ export class Host {
   constructor({ g, code, online }, onchange) {
     Object.assign(this, { g, code, online, onchange, links: new Map(), seenAt: {}, drafts: null, tickAt: Date.now() });
     g.players.forEach(p => { if (p.kind === 'net') p.off = true; });
+    if (g.pos?.length !== g.table.length) this.place(settle(g.table, null, 0));
     if (online) { this.room = new Room(code, 'host', m => this.msg(m.from, m, x => this.room.send(m.from, x)), () => onchange()); this.room.open(); }
     this.timer = setInterval(() => this.tick(), 500);
   }
@@ -32,10 +33,11 @@ export class Host {
     const seat = locals > 1 && g.phase === 'play' ? g.turn : 0;
     return viewOf(g, seat, { host: true, code: this.code, online: this.online, up: this.room?.up || 0, pass: locals > 1, draft: this.drafts });
   }
+  place(b) { this.g.pos = b.sets.map(s => [s.r, s.c]); this.g.lv = b.lv; }
   changed() { this.g.v++; this.push(); this.onchange(); }
   push() { this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'state', s: viewOf(this.g, i) }); }); }
   clock() { const g = this.g; g.left = g.cfg.time ? g.cfg.time * 1000 : null; this.drafts = null; this.botAt = Date.now() + 1100 + Math.random() * 900; }
-  start() { if (this.g.players.length < 2 || !['lobby', 'end'].includes(this.g.phase)) return; if (this.g.phase === 'end' && this.g.round >= this.g.cfg.rounds) { this.g.players.forEach(p => p.score = 0); this.g.round = 0; } E.startRound(this.g); this.clock(); this.changed(); }
+  start() { if (this.g.players.length < 2 || !['lobby', 'end'].includes(this.g.phase)) return; if (this.g.phase === 'end' && this.g.round >= this.g.cfg.rounds) { this.g.players.forEach(p => p.score = 0); this.g.round = 0; } E.startRound(this.g); this.g.pos = []; this.g.lv = 0; this.g.id = rid(6); this.clock(); this.changed(); }
   addBot() { const g = this.g; if (g.phase === 'lobby' && g.players.length < g.cfg.players) { g.players.push({ name: ['Burek', 'Mruczek', 'Azor'][g.players.filter(p => p.kind === 'bot').length], av: this.freeAv(0), kind: 'bot', score: 0, hand: [], melded: false }); this.changed(); } }
   kick(i) { const g = this.g; if (g.phase === 'lobby' && i) { const [p] = g.players.splice(i, 1); this.links.get(p.gid)?.({ t: 'no', why: 'kick' }); this.changed(); } }
   freeAv(w) { const u = this.g.players.map(p => p.av); return !u.includes(w) ? w : [0, 1, 2, 3].find(a => !u.includes(a)) ?? 0; }
@@ -43,16 +45,25 @@ export class Host {
   act(tn, a, seat = this.view().seat) {
     const g = this.g;
     if (tn !== g.tn || g.phase !== 'play' || seat !== g.turn || (g.paused && !a.late)) return { ok: false, err: 'turn' };
+    const old = join(g.table, g.pos), lv = Math.max(g.lv, Number.isInteger(a.lv) ? a.lv : 0);
     let r = a.table ? E.move(g, seat, a.table) : null;
+    if (r?.ok) this.place(a.pos ? settle(g.table, a.pos, lv) : carry(old, g.table, g.lv));
+    else if (!a.table && a.pos) this.place(settle(g.table, a.pos, lv));        // sam porządek na stole też zostaje
     if (!r?.ok) { if (a.table && !a.late) return r; r = E.draw(g, seat, a.late ? g.cfg.penalty : 1); g.last.late = !!a.late; }
     this.clock(); this.changed(); return r;
   }
-  draft(tn, table, seat = 0) {
+  emote(k, seat = this.view().seat) {                     // reakcje: 0-5 miny, od 10 teksty
+    const now = Date.now(); this.emAt ??= {}; if (!Number.isInteger(k) || k < 0 || k > 40 || now - (this.emAt[seat] || 0) < 900) return;
+    this.emAt[seat] = now; this.g.players.forEach((p, i) => { if (p.kind === 'net' && !p.off) this.links.get(p.gid)?.({ t: 'em', seat, k }); });
+    this.onemote?.(seat, k);
+  }
+  draft(tn, table, seat = 0, pos = null, lv = 0) {
     const g = this.g; if (tn !== g.tn || seat !== g.turn || !Array.isArray(table)) return;
     const all = new Set([...g.table.flat(), ...g.players[seat].hand]);
-    if (table.length > 60 || table.some(s => !Array.isArray(s) || s.some(x => !all.has(x)))) return;
-    this.drafts = table;
-    g.players.forEach((p, i) => { if (p.kind === 'net' && i !== seat && !p.off) this.links.get(p.gid)?.({ t: 'draft', tn, table }); });
+    if (table.length > 60 || table.some(s => !Array.isArray(s) || !s.length || s.some(x => !all.has(x)))) return;
+    const b = settle(table, pos, Math.max(lv | 0, g.lv)); table = b.sets.map(s => s.t); pos = b.sets.map(s => [s.r, s.c]); lv = b.lv;
+    this.drafts = { table, pos, lv };
+    g.players.forEach((p, i) => { if (p.kind === 'net' && i !== seat && !p.off) this.links.get(p.gid)?.({ t: 'draft', tn, table, pos, lv }); });
     if (!this.isLocal(seat)) this.onchange();
   }
   msg(gid, m, send) {
@@ -70,7 +81,8 @@ export class Host {
     this.links.set(gid, send); this.seenAt[gid] = Date.now();
     const p = g.players[i]; if (p.off) { p.off = false; this.changed(); return; }
     if (m.t === 'act') { const r = this.act(m.tn, m.a || {}, i); if (!r.ok) send({ t: 'state', s: viewOf(g, i) }); }
-    else if (m.t === 'draft') this.draft(m.tn, m.table, i);
+    else if (m.t === 'em') this.emote(m.k, i);
+    else if (m.t === 'draft') this.draft(m.tn, m.table, i, m.pos, m.lv);
     else if (m.t === 'hi' || m.v !== g.v) send({ t: 'state', s: viewOf(g, i) });
     else send({ t: 'pong', left: g.left });
   }
@@ -102,7 +114,7 @@ export class Guest {
   tx(m) { m = { ...m, p: PROTO, from: this.gid }; this.direct ? this.direct.send(m) : this.room.send('host', m); }
   hi() { this.tx({ t: 'hi', name: this.me.name, av: this.me.av, v: this.s?.v }); }
   get lost() { return Date.now() - this.heard > 9000; }
-  view() { return this.s && { ...this.s, lost: this.lost, draft: this.dr?.tn === this.s.tn ? this.dr.table : null, code: this.code, busy: !!this.pending }; }
+  view() { return this.s && { ...this.s, lost: this.lost, draft: this.dr?.tn === this.s.tn ? this.dr : null, code: this.code, busy: !!this.pending }; }
   msg(m) {
     const was = this.lost; this.heard = Date.now();
     if (m.t === 'no') return this.onno(m.why);
@@ -110,7 +122,8 @@ export class Guest {
       if (this.s && m.s.v < this.s.v && m.s.tn <= this.s.tn) return;
       if (this.pending && m.s.tn !== this.pending.tn) this.pending = null;
       this.s = m.s; this.leftAt = Date.now(); this.onchange();
-    } else if (m.t === 'draft') { this.dr = m; this.onchange(); }
+    } else if (m.t === 'em') this.onemote?.(m.seat, m.k);
+    else if (m.t === 'draft') { this.dr = m; this.onchange(); }
     else if (m.t === 'pong') { if (this.s && !this.s.paused) { this.s.left = m.left; this.leftAt = Date.now(); } if (was) this.onchange(); }
   }
   tick() {
@@ -121,7 +134,8 @@ export class Guest {
     if (this.s && this.lost !== this.wl) { this.wl = this.lost; this.onchange(); }
   }
   act(tn, a) { this.pending = { tn, a }; this.tx({ t: 'act', tn, a, v: this.s.v }); this.onchange(); return { ok: true }; }
-  draft(tn, table) { this.tx({ t: 'draft', tn, table, v: this.s.v }); }
+  draft(tn, table, seat, pos, lv) { this.tx({ t: 'draft', tn, table, pos, lv, v: this.s.v }); }
+  emote(k) { this.tx({ t: 'em', k, v: this.s.v }); }
   relink(direct) { this.direct?.close(); this.direct = direct; direct.onmsg = m => this.msg(m); this.hi(); }
   close() { this.tx({ t: 'bye' }); clearInterval(this.timer); setTimeout(() => { this.room?.close(); this.direct?.close(); }, 400); }
 }
