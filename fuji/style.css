@@ -92,6 +92,7 @@ dialog label{display:block;font-weight:650;margin:1rem 0 .3rem}
 dialog input,dialog textarea{width:100%;border:1px solid var(--soft);border-radius:.35rem;background:var(--paper);padding:.7rem;min-height:3rem}
 dialog p{font-size:.9rem;color:var(--soft);margin-top:.4rem}
 dialog a{color:var(--accent)}
+#shareBox{margin-top:1rem}
 #keyState{color:var(--ink);font-weight:600}
 .acts{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.25rem 0 .75rem}
 #toast{position:fixed;left:50%;bottom:12.5rem;transform:translate(-50%,1rem);background:#000;color:#fff;border-radius:.35rem;padding:.75rem 1rem;width:max-content;max-width:calc(100vw - 2rem);opacity:0;pointer-events:none;transition:.2s;z-index:9}

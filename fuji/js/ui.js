@@ -148,7 +148,8 @@ document.addEventListener('click', e => {
   else if (b.dataset.say) say(b.dataset.say);
   else if (b.id === 'undo') undo();
   else if (b.id === 'view') { showOriginal = !showOriginal; paint(); }
-  else if (b.id === 'open') { $('#key').value = key; $('#prefs').value = prefs; $('#keyState').textContent = ''; $('#settings').showModal(); }
+  else if (b.id === 'open') { $('#key').value = key; $('#prefs').value = prefs; openSettings(key); }
+  else if (b.id === 'share') share();
   else if (b.id === 'new') { busy?.abort(); busy = null; A = fresh(); save(); draw(); $('#settings').close(); scrollTo(0, 0); }
 });
 document.addEventListener('change', e => {
@@ -159,13 +160,34 @@ document.addEventListener('change', e => {
 $('#ask').addEventListener('submit', e => { e.preventDefault(); const t = $('#text').value; if (!t.trim()) return $('#text').focus(); $('#text').value = ''; $('#text').blur(); say(t); });
 $('#settingsForm').addEventListener('submit', async e => {
   e.preventDefault(); prefs = $('#prefs').value.trim().slice(0, 1200); store.set('prefs', prefs);
-  const k = $('#key').value.trim();
+  const k = keyFrom($('#key').value);
   if (k === key) return $('#settings').close();
   if (k) { $('#keyState').textContent = 'Sprawdzam klucz.'; try { await testKey(k); } catch (err) { if (err.kind === 'key') return void ($('#keyState').textContent = 'Google odrzuca ten klucz. Skopiuj go jeszcze raz w całości.'); toast('Klucz zapisany, ale Gemini teraz nie odpowiada.'); } }
   key = k; store.set('key', key); $('#settings').close(); draw(); if (k) toast('Gemini włączone.');
 });
 $('#closeSettings').addEventListener('click', () => $('#settings').close());
 
+function openSettings(value) { $('#key').value = value; $('#prefs').value = prefs; $('#keyState').textContent = ''; $('#shareBox').hidden = !key; $('#settings').showModal(); }
+// Klucz jedzie po znaku #, a tej części adresu przeglądarka nie wysyła do żadnego serwera.
+const keyFrom = text => { const m = text.trim().match(/^\S*#klucz=([\w.%~-]{20,300})$/); try { return m ? decodeURIComponent(m[1]) : text.trim(); } catch { return ''; } };
+async function share() {
+  const url = `${location.origin}${location.pathname}#klucz=${encodeURIComponent(key)}`;
+  try {
+    if (navigator.share) return void await navigator.share({ title: 'Nastawnik X-S20', url });
+    await navigator.clipboard.writeText(url); $('#keyState').textContent = 'Link skopiowany.';
+  } catch (e) { if (e.name !== 'AbortError') $('#keyState').textContent = 'Nie udało się udostępnić linku. Spróbuj w Chrome.'; }
+}
+/** Otwarcie prywatnego linku: zapisuje klucz i usuwa go z adresu. Istniejącego klucza nie podmienia bez pytania. */
+function takeKey() {
+  if (!location.hash.startsWith('#klucz=')) return;
+  const k = keyFrom(location.hash); history.replaceState(null, '', location.pathname);
+  if (!k || k.startsWith('#')) return toast('Ten link jest niepełny. Poproś o nowy.');
+  if (key === k) return toast('Gemini jest już włączone.');
+  if (key) { openSettings(k); $('#keyState').textContent = 'Ten link zawiera inny klucz. Naciśnij Zapisz, żeby go użyć.'; return; }
+  key = k; store.set('key', key); draw(); toast('Gotowe, Gemini włączone. Zrób pierwsze zdjęcie.');
+}
+addEventListener('hashchange', takeKey);
+
 try { localStorage.removeItem('fuji.pass'); } catch { /* ślad po dawnym połączeniu ze Spiżarnią */ }
-draw();
+draw(); takeKey();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
