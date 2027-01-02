@@ -1,12 +1,12 @@
 import { S, FILMS, SUBJECTS, LIGHTS, QUICK, opts, fmt } from './data.js';
 import { adjust, applyChanges, defaults, diff, estimate, normalize, recommend, visible } from './engine.js';
 import { exifEv, load, render, stateFromExif } from './photo.js';
-import { ask, testKey } from './gemini.js';
+import { SPIZARNIA, ask, testKey } from './gemini.js';
 
 const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('fuji.' + k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('fuji.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const fresh = () => ({ started: false, ctx: { subject: 'any', light: null, ev100: null, stats: null, fuji: false }, photo: null, ref: defaults(), state: defaults(), start: null, steps: [], done: [] });
-let A = { ...fresh(), ...(store.get('session') || {}) }, key = store.get('key') || '', prefs = store.get('prefs') || '', busy = null, showOriginal = false, img = null;
+let A = { ...fresh(), ...(store.get('session') || {}) }, key = store.get('key') || '', pass = store.get('pass') || '', prefs = store.get('prefs') || '', busy = null, showOriginal = false, img = null;
 if (Object.keys(defaults()).some(k => !(k in A.state))) A = fresh();
 
 const save = () => { if (!store.set('session', A)) store.set('session', { ...A, photo: null }); };
@@ -37,10 +37,10 @@ async function say(text) {
   if (!A.started) { const r = recommend(A.ctx); A.started = true; A.state = r.state; A.start = startWith(r); }
   const before = A.state, local = () => adjust(before, text, A.ctx);
   let reply = '', res, by = 'local', warn = '';
-  if (key) {
-    const ctl = busy = new AbortController(), timer = setTimeout(() => ctl.abort('timeout'), 45000); draw();
+  if (key || pass) {
+    const ctl = busy = new AbortController(), timer = setTimeout(() => ctl.abort('timeout'), key ? 45000 : 75000); draw();
     try {
-      const g = await ask({ key, state: before, ctx: A.ctx, photo: A.photo, steps: A.steps, prefs, text, signal: ctl.signal });
+      const g = await ask({ key, pass, state: before, ctx: A.ctx, photo: A.photo, steps: A.steps, prefs, text, signal: ctl.signal });
       res = applyChanges(before, g.changes); reply = g.reply.slice(0, 600); by = 'gemini';
       if (g.remember && typeof g.remember === 'string' && !prefs.includes(g.remember)) { prefs = [prefs, g.remember.slice(0, 160)].filter(Boolean).join('\n').slice(-1200); store.set('prefs', prefs); }
     } catch (e) {
@@ -51,7 +51,7 @@ async function say(text) {
   }
   if (!res) {
     res = local();
-    reply = !res.understood ? (key ? 'Nie wiem, co z tym zrobić bez Gemini. Spróbuj prościej, na przykład „za ciemne” albo „rozmyte tło”.' : 'Nie rozumiem tej uwagi. Napisz prościej, na przykład „za ciemne” albo „rozmyte tło”, lub włącz Gemini w ustawieniach, wtedy możesz pisać dowolnie.')
+    reply = !res.understood ? (key || pass ? 'Nie wiem, co z tym zrobić bez Gemini. Spróbuj prościej, na przykład „za ciemne” albo „rozmyte tło”.' : 'Nie rozumiem tej uwagi. Napisz prościej, na przykład „za ciemne” albo „rozmyte tło”, lub włącz Gemini w ustawieniach, wtedy możesz pisać dowolnie.')
       : !res.changed.length ? ['Tu aparat jest już ustawiony najlepiej, jak się da.', ...res.notes].join(' ') : res.notes.join(' ');
   }
   A.steps.push({ text, reply, by, warn, before, changes: toChanges(before, res.state, res.why) });
@@ -93,7 +93,7 @@ function draw() {
   const list = QUICK[A.ctx.subject] || QUICK.any;
   $('#quick').innerHTML = list.map(t => `<button type="button" class="chip" data-say="${esc(t)}">${esc(t)}</button>`).join('');
   $('#send').disabled = !!busy; $('#send').textContent = busy ? 'Myślę' : 'Podpowiedz';
-  $('#mode').textContent = key ? 'Odpowiada Gemini' : 'Działa bez internetu. Włącz Gemini, żeby pisać dowolnie';
+  $('#mode').textContent = key || pass ? 'Odpowiada Gemini' : 'Działa bez internetu. Włącz Gemini, żeby pisać dowolnie';
   if (!A.started) { $('#out').innerHTML = ''; return; }
 
   const vis = visible(s), groups = {}; vis.forEach(k => (groups[S[k].g] ??= []).push(k));
@@ -135,7 +135,7 @@ async function take(file) {
   try {
     const p = await load(file), fuji = stateFromExif(p.exif);
     A.photo = p.url; A.ctx = { ...A.ctx, stats: p.stats, ev100: exifEv(p.exif), fuji: !!fuji }; A.ref = fuji || defaults(); showOriginal = false;
-    restart(); if (key) say('Zobacz zdjęcie i dobierz ustawienia startowe do tej sceny.');
+    restart(); if (key || pass) say('Zobacz zdjęcie i dobierz ustawienia startowe do tej sceny.');
   } catch { toast('Nie mogę otworzyć tego pliku. Wybierz zdjęcie JPG lub PNG (RAW i HEIC nie zadziałają).'); }
   finally { $('#pick').classList.remove('loading'); }
 }
@@ -148,7 +148,8 @@ document.addEventListener('click', e => {
   else if (b.dataset.say) say(b.dataset.say);
   else if (b.id === 'undo') undo();
   else if (b.id === 'view') { showOriginal = !showOriginal; paint(); }
-  else if (b.id === 'open') { $('#key').value = key; $('#prefs').value = prefs; $('#keyState').textContent = ''; $('#settings').showModal(); }
+  else if (b.id === 'open') { $('#key').value = key; $('#prefs').value = prefs; $('#keyState').textContent = ''; linkState(); $('#settings').showModal(); }
+  else if (b.id === 'unlink') { pass = ''; store.set('pass', ''); linkState(); draw(); }
   else if (b.id === 'new') { busy?.abort(); busy = null; A = fresh(); save(); draw(); $('#settings').close(); scrollTo(0, 0); }
 });
 document.addEventListener('change', e => {
@@ -166,5 +167,17 @@ $('#settingsForm').addEventListener('submit', async e => {
 });
 $('#closeSettings').addEventListener('click', () => $('#settings').close());
 
-draw();
+function linkState() {
+  $('#link').href = `${SPIZARNIA}/ustawienia`; $('#link').textContent = pass ? 'Połącz ponownie' : 'Połącz ze Spiżarnią';
+  $('#linkNote').textContent = pass ? 'Połączone. Gemini ogląda Twoje zdjęcia i rozumie dowolne zdania.' : 'Spiżarnia otworzy się w Ustawieniach. Naciśnij tam „Połącz Nastawnik”, a wrócisz tutaj z włączonym Gemini.';
+  $('#unlink').hidden = !pass;
+}
+/** Spiżarnia odsyła tu z przepustką po znaku #. Zapisujemy ją i od razu usuwamy z adresu. */
+function takePass() {
+  const m = location.hash.match(/^#przepustka=(\d{10}\.[\w-]{43})$/); if (!m) return;
+  pass = m[1]; store.set('pass', pass); history.replaceState(null, '', location.pathname); toast('Gemini włączone przez Spiżarnię.'); draw();
+}
+addEventListener('hashchange', takePass);
+
+draw(); takePass();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
