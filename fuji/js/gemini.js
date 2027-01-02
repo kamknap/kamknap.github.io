@@ -1,9 +1,7 @@
-// Rozmowa z Gemini: przez serwer Spiżarni (przepustka) albo prosto z przeglądarki (własny klucz).
-// Przepustka i klucz są zapisane tylko w tym urządzeniu.
+// Rozmowa z Gemini prosto z przeglądarki, kluczem zapisanym tylko w tym urządzeniu.
 import { S, KEYS, FILMS, CAMERA, LENS, SUBJECTS, LIGHTS, opts, fmt } from './data.js';
 import { sceneEv, visible, widest } from './engine.js';
 
-export const SPIZARNIA = 'https://food-organizer.knapikkamil2002.workers.dev';
 export const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 const URL_ = m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 
@@ -13,7 +11,7 @@ const catalog = KEYS.map(k => {
   return `- ${k} [${S[k].l}]: ${list}`;
 }).join('\n');
 
-export const SYSTEM = `You are a photography assistant for one person with a ${CAMERA} (26 MP APS-C, IBIS) and one lens: Fujinon ${LENS.name}, no optical stabilisation, closest focus 24 cm, 58 mm filter thread. Widest aperture: ${LENS.wide.map(([m, f]) => `${m} mm f/${f}`).join(', ')}.
+const SYSTEM = `You are a photography assistant for one person with a ${CAMERA} (26 MP APS-C, IBIS) and one lens: Fujinon ${LENS.name}, no optical stabilisation, closest focus 24 cm, 58 mm filter thread. Widest aperture: ${LENS.wide.map(([m, f]) => `${m} mm f/${f}`).join(', ')}.
 The person sends a photo of the scene and says what they dislike. Work out from the photo and their words what to change in the camera, and adjust the CURRENT settings. Look at the photo: light direction, clipped highlights, colour cast, subject distance, motion.
 Rules:
 - Change only what helps with this remark, usually 2 to 5 settings. Keep everything that already works, and keep earlier wishes unless the person reverses them.
@@ -53,17 +51,7 @@ export function parse(data) {
   throw new GeminiError('busy', 'Gemini odpowiedziało w sposób, którego nie da się odczytać.');
 }
 
-async function viaServer(pass, prompt, photo, signal) {
-  let r;
-  try { r = await fetch(`${SPIZARNIA}/api/nastawnik`, { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${pass}` }, body: JSON.stringify({ system: SYSTEM, prompt, image: photo ? photo.split(',')[1] : undefined }) }); }
-  catch (e) { if (e.name === 'AbortError' || e.name === 'TimeoutError') throw e; throw new GeminiError('net', 'Brak połączenia z Gemini.'); }
-  const d = await r.json().catch(() => ({}));
-  if (r.status === 401) throw new GeminiError('key', 'Połączenie ze Spiżarnią wygasło. Połącz ją jeszcze raz w Ustawieniach.');
-  if (!r.ok || typeof d.reply !== 'string') throw new GeminiError('busy', /limit|przeciąż/i.test(d.error || '') ? d.error : 'Gemini chwilowo nie odpowiada.');
-  return d;
-}
-
-export async function ask({ key, pass, state, ctx, photo, steps, prefs, text, signal }) {
+export async function ask({ key, state, ctx, photo, steps, prefs, text, signal }) {
   const E = sceneEv(ctx), vis = visible(state);
   const prompt = [
     `CURRENT settings: ${vis.map(k => `${k}=${k === 't' || k === 'tmin' ? fmt(k, state[k]).replace(' s', '') : state[k]}`).join(', ')}`,
@@ -75,7 +63,6 @@ export async function ask({ key, pass, state, ctx, photo, steps, prefs, text, si
     steps.length ? `Earlier remarks, oldest first:\n${steps.slice(-6).map(x => `- "${x.text}" -> ${x.changes.map(c => `${c.k}: ${fmt(c.k, c.to)}`).join(', ') || 'no change'}`).join('\n')}` : '',
     `The person says now: ${text}`,
   ].filter(Boolean).join('\n');
-  if (!key) return viaServer(pass, prompt.slice(0, 8000), photo, signal);
   const body = { systemInstruction: { parts: [{ text: SYSTEM }] }, contents: [{ role: 'user', parts: [...(photo ? [{ inlineData: { mimeType: 'image/jpeg', data: photo.split(',')[1] } }] : []), { text: prompt }] }],
     generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel: 'LOW' } } };
   const plain = { ...body, generationConfig: { responseMimeType: 'application/json' } };
