@@ -23,9 +23,8 @@
 <form id="ask"><div class="in"><div class="chips" id="quick" aria-label="Gotowe uwagi"></div>
   <div class="line"><input id="text" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" aria-label="Co Ci nie pasuje?" placeholder="Co Ci nie pasuje?"><button id="send">Podpowiedz</button></div><p id="mode"></p></div></form>
 <dialog id="settings" aria-labelledby="st"><form id="settingsForm"><h2 id="st">Ustawienia aplikacji</h2>
-  <label for="key">Klucz Gemini</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Wklej klucz albo prywatny link">
+  <label for="key">Klucz Gemini</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Wklej klucz">
   <p>Z kluczem Gemini ogląda Twoje zdjęcie i rozumie dowolne zdania. Klucz założysz w <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Zostaje w tej przeglądarce. Zdjęcie i uwagi trafiają wtedy do Google, a w darmowym planie Google może ich używać do ulepszania usług.</p>
-  <div id="shareBox" hidden><button type="button" id="share" class="ghost">Udostępnij z moim kluczem</button><p>Powstanie prywatny link, który od razu włącza Gemini na drugim telefonie. Wyślij go tylko zaufanej osobie, bo kto ma link, ma Twój klucz.</p></div>
   <p id="keyState" role="status"></p>
   <label for="prefs">O czym pamiętać</label><textarea id="prefs" rows="4" maxlength="1200" placeholder="Na przykład: nie mam statywu, lubię ciepłe kolory"></textarea><p>Te wskazówki uwzględnia tylko Gemini.</p>
   <div class="acts"><button>Zapisz</button><button type="button" id="closeSettings" class="ghost">Zamknij</button><button type="button" id="new" class="ghost">Zacznij od nowa</button></div>

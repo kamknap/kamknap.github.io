@@ -9,8 +9,6 @@ Działa na dwa sposoby:
 
 **Klucza nigdy nie wpisuj do kodu, bo repozytorium jest publiczne.** Wkleja się go w Ustawieniach aplikacji i zostaje w `localStorage` przeglądarki. Widzą go inne strony pod `kamknap.github.io`, więc w Google Cloud warto ograniczyć klucz do Gemini API i do adresu `https://kamknap.github.io/*`.
 
-**Udostępnij z moim kluczem** (w Ustawieniach) tworzy link z kluczem po znaku `#`. Otwarty na drugim telefonie zapisuje klucz i znika z adresu. Ta część adresu nie trafia na serwer, ale kto ma link, ma klucz. Aplikacja dodana do ekranu głównego iPhone'a może mieć osobną pamięć; wtedy ten sam link wkleja się w pole klucza.
-
 | Plik | Rola |
 |---|---|
 | `js/data.js` | zakresy ustawień, symulacje filmów, obiektyw |
